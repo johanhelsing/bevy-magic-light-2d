@@ -35,6 +35,7 @@ pub mod custom_sdf;
 /// the SDF, to collide particles with what blocks light.
 pub use self::pipeline::{GiTargets, GiTargetsWrapper};
 mod occluder_merge;
+mod outline_lists;
 mod pipeline;
 mod pipeline_assets;
 mod types_gpu;

@@ -127,10 +127,12 @@ pub struct LightOccluder2D {
 /// along every seam between two of them inside it: each box measures to its
 /// own edges, and a seam is an edge of two. Inside, the seams are then
 /// surfaces, and an interior lit as its nearest surface is lit as a seam.
-/// Such a shape gives its boxes as [`OccluderPart::Fill`], which say only
-/// where it is inside, and its outline as [`OccluderPart::Outline`]
-/// stretches: the distance either side of the outline is the nearest
-/// stretch's, so it has no seams inside and is exact on both sides.
+/// Such a shape gives its boxes as [`OccluderPart::Fill`] and its outline
+/// as [`OccluderPart::Outline`] stretches. Outside, its distance is the
+/// fills', exact there; inside, the nearest stretch's, which has no seams.
+/// The outline is measured only as deep as the shape's light shows
+/// (`lit_depth`, to a fade of 1/256), or at any depth when it has a
+/// `lit_floor` or is `lit_through`; deeper, the shape reads as far inside.
 #[derive(Reflect, Default, Clone, Copy, PartialEq, Eq, Hash, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[reflect(Default)]
@@ -140,11 +142,12 @@ pub enum OccluderPart
     /// A shape of its own, inside and out.
     #[default]
     Whole,
-    /// Where a shape is inside, and nothing more: a point inside any fill
-    /// is inside, as deep as the nearest outline stretch is far.
+    /// One of a shape's boxes: the shape's distance outside, and where it
+    /// is inside.
     Fill,
     /// A stretch of a shape's outline: a box of no thickness, `h_size`
-    /// zero across it. Its lit values are the shape's.
+    /// zero across it, giving the shape's depth inside. Its lit values are
+    /// the shape's.
     Outline,
 }
 

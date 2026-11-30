@@ -71,16 +71,13 @@ fn texel_world(texel: vec2<i32>, dims: vec2<u32>) -> vec2<f32> {
     return sdf_uv_to_world(uv, camera_params.inverse_view_proj, camera_params.sdf_scale).xy;
 }
 
-// `OccluderPart`, as `LightOccluder::part` numbers it.
-const PART_FILL:    u32 = 1u;
-const PART_OUTLINE: u32 = 2u;
+// `OccluderPart`, as `LightOccluder::part` numbers it. An outline stretch
+// is never walked: it sits in its fills' lists (`gi/outline_lists.rs`).
+const PART_FILL: u32 = 1u;
 
 // The workgroup's tile: the most its nearest occluder can be away, as the
-// bits of a non-negative float, so `atomicMin` orders them. Over shapes of
-// their own and outline stretches; `outline_bound` over the stretches alone.
-var<workgroup> tile_bound:    atomic<u32>;
-var<workgroup> outline_bound: atomic<u32>;
-// The occluders of one batch that can be nearest somewhere in the tile.
+// bits of a non-negative float, so `atomicMin` orders them.
+var<workgroup> tile_bound: atomic<u32>;
 var<workgroup> kept:       array<u32, 64>;
 var<workgroup> kept_count: atomic<u32>;
 
@@ -93,13 +90,12 @@ var<workgroup> kept_count: atomic<u32>;
 // and the nearest occluder are what measuring all of them gives (ties go
 // to the lower index, as before).
 //
-// A shape built of parts (`OccluderPart`) is measured by its outline
-// stretches, unsigned, and is inside where any of its fills is: its
-// distance is the nearest stretch's, negated inside. That needs the nearest
-// stretch exactly, inside too, so stretches are kept by a bound of their
-// own; a fill is kept wherever it can hold a texel of the tile, and adds
-// nothing to either bound. The tile's distance is never above either
-// bound, so a shape of its own beyond the lesser cannot be nearest.
+// A shape built of parts (`OccluderPart`) is its fills outside, whose
+// union's distance is exact there, and its outline inside: the nearest
+// stretch's distance, negated, which has no seams. A texel inside a fill
+// measures that fill's own list of stretches, the ones that can be nearest
+// inside it while the shape's light still shows there; with none in reach,
+// it reads far inside.
 @compute @workgroup_size(8, 8, 1)
 fn main(
     @builtin(global_invocation_id)   invocation_id: vec3<u32>,
@@ -127,32 +123,26 @@ fn main(
     let far = 6e4;
     if (lane == 0u) {
         atomicStore(&tile_bound, bitcast<u32>(far));
-        atomicStore(&outline_bound, bitcast<u32>(far));
     }
     workgroupBarrier();
     let count = light_occluder_buffer.count;
     for (var i = lane; i < count; i += 64u) {
-        let part = light_occluder_buffer.data[i].part;
-        if (part == PART_FILL) {
-            continue;
-        }
         let to_center = distance(tile_center, light_occluder_buffer.data[i].center);
-        let most = bitcast<u32>(max(to_center + tile_radius + occluder_reach(i).outer, 0.0));
-        atomicMin(&tile_bound, most);
-        if (part == PART_OUTLINE) {
-            atomicMin(&outline_bound, most);
-        }
+        let most = to_center + tile_radius + occluder_reach(i).outer;
+        atomicMin(&tile_bound, bitcast<u32>(max(most, 0.0)));
     }
     workgroupBarrier();
     let bound = bitcast<f32>(atomicLoad(&tile_bound));
-    let stretch_bound = bitcast<f32>(atomicLoad(&outline_bound));
 
     var sdf_merged = far;
     var nearest = -1;
-    // The nearest outline stretch, unsigned, and a fill holding the texel.
+    // The nearest fill, signed, and the nearest stretch of the outline of
+    // the first fill found holding the texel, unsigned.
+    var fill_d = far;
+    var fill_nearest = -1;
     var outline_d = far;
     var outline_nearest = -1;
-    var fill = -1;
+    var measured = false;
     for (var batch = 0u; batch < count; batch += 64u) {
         if (lane == 0u) {
             atomicStore(&kept_count, 0u);
@@ -160,16 +150,8 @@ fn main(
         workgroupBarrier();
         let i = batch + lane;
         if (i < count) {
-            let part = light_occluder_buffer.data[i].part;
             let to_center = distance(tile_center, light_occluder_buffer.data[i].center);
-            let least = to_center - tile_radius - occluder_reach(i).inner;
-            var keep = least <= bound;
-            if (part == PART_FILL) {
-                keep = least <= 0.0;
-            } else if (part == PART_OUTLINE) {
-                keep = least <= stretch_bound;
-            }
-            if (keep) {
+            if (to_center - tile_radius - occluder_reach(i).inner <= bound) {
                 kept[atomicAdd(&kept_count, 1u)] = i;
             }
         }
@@ -177,33 +159,37 @@ fn main(
         let n = atomicLoad(&kept_count);
         for (var k = 0u; k < n; k++) {
             let j = i32(kept[k]);
-            let part = light_occluder_buffer.data[j].part;
-            if (part == PART_FILL) {
-                if (fill < 0 && sdf_aabb_occluder(world_pose, j) < 0.0) {
-                    fill = j;
-                }
-                continue;
-            }
             let d = sdf_aabb_occluder(world_pose, j);
-            if (part == PART_OUTLINE) {
-                if (d < outline_d || (d == outline_d && j < outline_nearest)) {
-                    outline_d = d;
-                    outline_nearest = j;
+            if (light_occluder_buffer.data[j].part != PART_FILL) {
+                if (d < sdf_merged || (d == sdf_merged && j < nearest)) {
+                    sdf_merged = d;
+                    nearest = j;
                 }
                 continue;
             }
-            if (d < sdf_merged || (d == sdf_merged && j < nearest)) {
-                sdf_merged = d;
-                nearest = j;
+            if (d < fill_d || (d == fill_d && j < fill_nearest)) {
+                fill_d = d;
+                fill_nearest = j;
+            }
+            if (d < 0.0 && !measured) {
+                measured = true;
+                let list = light_occluder_buffer.data[j].params_a;
+                let end = u32(list.x) + u32(list.y);
+                for (var m = u32(list.x); m < end; m++) {
+                    let od = sdf_aabb_occluder(world_pose, i32(m));
+                    if (od < outline_d) {
+                        outline_d = od;
+                        outline_nearest = i32(m);
+                    }
+                }
             }
         }
         workgroupBarrier();
     }
-    // Deep in a shape whose outline is all too far to be uploaded, the fill
-    // gives the lit values.
-    if (fill >= 0 || outline_nearest >= 0) {
-        let shape_d = select(outline_d, -outline_d, fill >= 0);
-        let shape_nearest = select(fill, outline_nearest, outline_nearest >= 0);
+    if (fill_nearest >= 0) {
+        let inside = fill_d < 0.0;
+        let shape_d = select(fill_d, -outline_d, inside);
+        let shape_nearest = select(fill_nearest, outline_nearest, inside && outline_nearest >= 0);
         if (shape_d < sdf_merged || (shape_d == sdf_merged && shape_nearest < nearest)) {
             sdf_merged = shape_d;
             nearest = shape_nearest;

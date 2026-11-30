@@ -68,6 +68,8 @@ pub struct GpuLightOccluder2D {
     pub lit_depth: f32,
     pub lit_floor: f32,
     pub lit_through: f32,
+    /// `OccluderPart::gpu`.
+    pub part: u32,
 }
 
 #[rustfmt::skip]

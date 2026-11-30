@@ -177,6 +177,7 @@ pub fn system_extract_pipeline_assets(
                     lit_depth: occluder.lit_depth,
                     lit_floor: occluder.lit_floor,
                     lit_through: if occluder.lit_through { 1.0 } else { 0.0 },
+                    part: occluder.part,
                 })
             })
             .collect();
@@ -198,6 +199,7 @@ pub fn system_extract_pipeline_assets(
             lit_depth: b.lit_depth,
             lit_floor: b.lit_floor,
             lit_through: b.lit_through,
+            part: b.part.gpu(),
         }));
         light_occluders.count = light_occluders.data.len() as u32;
     }

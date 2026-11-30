@@ -29,6 +29,8 @@ struct LightOccluder {
     lit_depth: f32,
     lit_floor: f32,
     lit_through: f32,
+    // 0 a shape of its own, 1 a fill, 2 an outline stretch (`OccluderPart`).
+    part: u32,
 }
 
 struct LightOccluderBuffer {

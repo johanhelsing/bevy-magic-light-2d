@@ -12,6 +12,8 @@ use core::hash::BuildHasher;
 use bevy::platform::hash::FixedHasher;
 use bevy::prelude::*;
 
+use crate::gi::types::OccluderPart;
+
 /// One occluder as the SDF pass sees it: a box of half size `h_extent`,
 /// turned by `rotation`, around `center`, its corners rounded by `radius`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -26,6 +28,7 @@ pub(crate) struct OccluderBox
     pub lit_depth:   f32,
     pub lit_floor:   f32,
     pub lit_through: f32,
+    pub part:        OccluderPart,
 }
 
 /// How near two lengths count as equal, as a fraction of the box's size:
@@ -40,6 +43,7 @@ struct RowKey
     h_extent: IVec2,
     across:   i64,
     lit:      IVec3,
+    part:     OccluderPart,
 }
 
 /// The last frame's boxes and what they merged to, so a frame where no
@@ -88,6 +92,7 @@ pub(crate) fn merge_rows(boxes: &[OccluderBox]) -> Vec<OccluderBox>
                 lit:      (Vec3::new(b.lit_depth, b.lit_floor, b.lit_through) / TOLERANCE)
                     .round()
                     .as_ivec3(),
+                part:     b.part,
             }
         })
         .collect();
@@ -136,6 +141,7 @@ pub(crate) fn merge_rows(boxes: &[OccluderBox]) -> Vec<OccluderBox>
             lit_depth:   first.lit_depth,
             lit_floor:   first.lit_floor,
             lit_through: first.lit_through,
+            part:        first.part,
         });
         run_start = i;
     }
@@ -159,6 +165,7 @@ mod tests
             lit_depth:   0.0,
             lit_floor:   0.0,
             lit_through: 0.0,
+            part:        OccluderPart::Whole,
         }
     }
 
@@ -209,6 +216,7 @@ mod tests
                 lit_depth: 0.0,
                 lit_floor: 0.0,
                 lit_through: 0.0,
+                part: OccluderPart::Whole,
             })
             .collect();
         let merged = merge_rows(&row);
@@ -238,6 +246,24 @@ mod tests
         merged.sort_by(|a, b| a.center.x.partial_cmp(&b.center.x).unwrap());
         assert_eq!(merged.len(), 3);
         assert_eq!(merged[1].radius, 0.1);
+    }
+
+    #[test]
+    fn parts_of_a_shape_merge_only_with_their_own_part()
+    {
+        let mut fill = tile(0.5, 0.0);
+        fill.part = OccluderPart::Fill;
+        assert_eq!(merge_rows(&[tile(0.0, 0.0), fill]).len(), 2);
+
+        let stretch = |x: f32| OccluderBox {
+            h_extent: Vec2::new(0.25, 0.0),
+            part: OccluderPart::Outline,
+            ..tile(x, 0.25)
+        };
+        let merged = merge_rows(&[stretch(0.0), stretch(0.5), stretch(1.0)]);
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].part, OccluderPart::Outline);
+        assert!(merged[0].h_extent.abs_diff_eq(Vec2::new(0.75, 0.0), 1e-6));
     }
 
     #[test]

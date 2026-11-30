@@ -113,6 +113,52 @@ pub struct LightOccluder2D {
     #[reflect(default)]
     #[cfg_attr(feature = "serde", serde(default))]
     pub lit_through: bool,
+    /// What the occluder is to its shape: a shape of its own, or a part of
+    /// one built of many (`OccluderPart`). Absent from a file saved before
+    /// it existed: a shape of its own.
+    #[reflect(default)]
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub part: OccluderPart,
+}
+
+/// What an occluder is to the shape it belongs to.
+///
+/// A shape built of many boxes side by side, a tilemap's rock, reads zero
+/// along every seam between two of them inside it: each box measures to its
+/// own edges, and a seam is an edge of two. Inside, the seams are then
+/// surfaces, and an interior lit as its nearest surface is lit as a seam.
+/// Such a shape gives its boxes as [`OccluderPart::Fill`], which say only
+/// where it is inside, and its outline as [`OccluderPart::Outline`]
+/// stretches: the distance either side of the outline is the nearest
+/// stretch's, so it has no seams inside and is exact on both sides.
+#[derive(Reflect, Default, Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[reflect(Default)]
+#[cfg_attr(feature = "serde", reflect(Serialize, Deserialize))]
+pub enum OccluderPart
+{
+    /// A shape of its own, inside and out.
+    #[default]
+    Whole,
+    /// Where a shape is inside, and nothing more: a point inside any fill
+    /// is inside, as deep as the nearest outline stretch is far.
+    Fill,
+    /// A stretch of a shape's outline: a box of no thickness, `h_size`
+    /// zero across it. Its lit values are the shape's.
+    Outline,
+}
+
+impl OccluderPart
+{
+    /// The number the SDF pass knows it by (`gi_sdf.wesl`).
+    pub(crate) fn gpu(self) -> u32
+    {
+        match self {
+            Self::Whole => 0,
+            Self::Fill => 1,
+            Self::Outline => 2,
+        }
+    }
 }
 
 impl Default for OmniLightSource2D

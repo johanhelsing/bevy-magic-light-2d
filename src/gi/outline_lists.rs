@@ -7,16 +7,23 @@
 //! cost as much again as one without them. A fill's list holds each
 //! stretch near enough to it to be nearest inside it within the stretch's
 //! reach ([`outline_reach`]); deeper than that the light has faded to
-//! nothing, and the pass reads the texel as far inside.
+//! nothing, and the pass reads the texel as that deep, its depth no less
+//! than the reach. A bound, not a sentinel: whatever else reads the field
+//! (a spark bounced off rock) gets a sane distance.
 
 use bevy::prelude::*;
 
 use crate::gi::occluder_merge::OccluderBox;
 use crate::gi::types::OccluderPart;
 
-/// How many `lit_depth`s deep the light fades to 1/256, the least
-/// `interior_fade` (`gi_raymarch.wesl`) lets through: ln 256.
-const DEPTHS_TO_LEAST_FADE: f32 = 5.546;
+/// How many `lit_depth`s deep the light fades below 1/256, the least
+/// `interior_fade` (`gi_raymarch.wesl`) lets through: a little past ln 256,
+/// so a texel read at the reach is dark.
+const DEPTHS_TO_LEAST_FADE: f32 = 5.6;
+
+/// The reach the pass is given for a shape lit at any depth: as far as a
+/// half float holds, and further than any screen.
+const REACH_ANY: f32 = 6e4;
 
 /// How deep inside its shape a stretch is measured: as deep as the shape's
 /// light shows. A shape lit with a floor or through itself is lit at any
@@ -39,8 +46,9 @@ fn bounds(b: &OccluderBox) -> (Vec2, Vec2)
 
 /// The boxes in the order the SDF pass reads them, and how many it walks:
 /// every box but the outline stretches first, then each fill's stretches as
-/// a list of its own, its start and length in the fill's first two params.
-/// A stretch near two fills is in both lists.
+/// a list of its own, its start and length in the fill's first two params
+/// and its shape's reach in the third. A stretch near two fills is in both
+/// lists.
 pub(crate) fn lay_out(boxes: &[OccluderBox]) -> (Vec<OccluderBox>, u32)
 {
     let (mut stretches, mut out): (Vec<OccluderBox>, Vec<OccluderBox>) =
@@ -76,6 +84,7 @@ pub(crate) fn lay_out(boxes: &[OccluderBox]) -> (Vec<OccluderBox>, u32)
         }
         fill.params[0] = (walked as usize + start) as f32;
         fill.params[1] = (lists.len() - start) as f32;
+        fill.params[2] = outline_reach(fill).min(REACH_ANY);
     }
     out.extend(lists);
     (out, walked)
@@ -146,6 +155,7 @@ mod tests
         assert_eq!(laid.len(), 3);
         let fill = laid.iter().find(|b| b.part == OccluderPart::Fill).unwrap();
         assert_eq!((fill.params[0], fill.params[1]), (2.0, 1.0));
+        assert_eq!(fill.params[2], 0.1 * DEPTHS_TO_LEAST_FADE);
         assert_eq!(laid[2].center, near.center);
     }
 
@@ -164,6 +174,6 @@ mod tests
         far.lit_floor = 1.0;
         let (laid, walked) = lay_out(&[fill, far]);
         assert_eq!((walked, laid.len()), (1, 2));
-        assert_eq!(laid[0].params[1], 1.0);
+        assert_eq!((laid[0].params[1], laid[0].params[2]), (1.0, REACH_ANY));
     }
 }

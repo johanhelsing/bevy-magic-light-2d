@@ -94,8 +94,9 @@ var<workgroup> kept_count: atomic<u32>;
 // union's distance is exact there, and its outline inside: the nearest
 // stretch's distance, negated, which has no seams. A texel inside a fill
 // measures that fill's own list of stretches, the ones that can be nearest
-// inside it while the shape's light still shows there; with none in reach,
-// it reads far inside.
+// inside it while the shape's light still shows there. Deeper than that
+// reach it reads as deep as the reach, or the fill's own depth when that is
+// more: a bound on its depth, never a sentinel.
 @compute @workgroup_size(8, 8, 1)
 fn main(
     @builtin(global_invocation_id)   invocation_id: vec3<u32>,
@@ -143,6 +144,7 @@ fn main(
     var outline_d = far;
     var outline_nearest = -1;
     var measured = false;
+    var reach = far;
     for (var batch = 0u; batch < count; batch += 64u) {
         if (lane == 0u) {
             atomicStore(&kept_count, 0u);
@@ -174,6 +176,7 @@ fn main(
             if (d < 0.0 && !measured) {
                 measured = true;
                 let list = light_occluder_buffer.data[j].params_a;
+                reach = list.z;
                 let end = u32(list.x) + u32(list.y);
                 for (var m = u32(list.x); m < end; m++) {
                     let od = sdf_aabb_occluder(world_pose, i32(m));
@@ -188,7 +191,8 @@ fn main(
     }
     if (fill_nearest >= 0) {
         let inside = fill_d < 0.0;
-        let shape_d = select(fill_d, -outline_d, inside);
+        let depth = max(min(outline_d, reach), -fill_d);
+        let shape_d = select(fill_d, -depth, inside);
         let shape_nearest = select(fill_nearest, outline_nearest, inside && outline_nearest >= 0);
         if (shape_d < sdf_merged || (shape_d == sdf_merged && shape_nearest < nearest)) {
             sdf_merged = shape_d;

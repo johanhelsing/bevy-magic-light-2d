@@ -121,6 +121,15 @@ fn main(@builtin(global_invocation_id) invocation_id: vec3<u32>) {
         return;
     }
     let lit_at    = lit_from(probe_center_world, probe_sdf, sdf_in, sdf_in_sampler, camera_params);
+    // A probe inside an occluder is lit as the surface it was pushed out
+    // to, which faces the way it was pushed. Each lamp lights it by the
+    // cosine between that and the way to the lamp, so a lamp skimming a
+    // surface lights it little. A march along a surface runs out of steps
+    // a meter or so out; with the cosine, that is where the surface is
+    // already dark, not a hard edge in its light.
+    let pushed    = lit_at - probe_center_world;
+    let faces     = is_inside && !through && dot(pushed, pushed) > 0.0;
+    let normal    = select(vec2<f32>(0.0), normalize(pushed), faces);
 
     // Compute direct irradiance from lights in the current frame.
     // Probes inside occluders will have all marches fail naturally, so no
@@ -164,6 +173,12 @@ fn main(@builtin(global_invocation_id) invocation_id: vec3<u32>) {
         // of its surface is (`LightOccluder2D::lit_through`).
         var march_from = lit_at;
         var light_fade = fade;
+        if (faces) {
+            light_fade *= max(dot(normal, normalize(light.center - lit_at)), 0.0);
+            if (light_fade <= 0.0) {
+                continue;
+            }
+        }
         if (is_inside && through) {
             let exit = exit_toward(probe_center_world, light.center, sdf_in, sdf_in_sampler, camera_params);
             march_from = exit.xy;

@@ -78,6 +78,7 @@ const PART_FILL: u32 = 1u;
 // The workgroup's tile: the most its nearest occluder can be away, as the
 // bits of a non-negative float, so `atomicMin` orders them.
 var<workgroup> tile_bound: atomic<u32>;
+// The occluders of one batch that can be nearest somewhere in the tile.
 var<workgroup> kept:       array<u32, 64>;
 var<workgroup> kept_count: atomic<u32>;
 
@@ -175,10 +176,10 @@ fn main(
             }
             if (d < 0.0 && !measured) {
                 measured = true;
-                let list = light_occluder_buffer.data[j].params_a;
-                reach = list.z;
-                let end = u32(list.x) + u32(list.y);
-                for (var m = u32(list.x); m < end; m++) {
+                let fill = light_occluder_buffer.data[j];
+                reach = fill.list_reach;
+                let end = fill.list_start + fill.list_len;
+                for (var m = fill.list_start; m < end; m++) {
                     let od = sdf_aabb_occluder(world_pose, i32(m));
                     if (od < outline_d) {
                         outline_d = od;

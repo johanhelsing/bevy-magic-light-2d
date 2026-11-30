@@ -46,9 +46,8 @@ fn bounds(b: &OccluderBox) -> (Vec2, Vec2)
 
 /// The boxes in the order the SDF pass reads them, and how many it walks:
 /// every box but the outline stretches first, then each fill's stretches as
-/// a list of its own, its start and length in the fill's first two params
-/// and its shape's reach in the third. A stretch near two fills is in both
-/// lists.
+/// a list of its own, its start, length and reach in the fill's `list_*`.
+/// A stretch near two fills is in both lists.
 pub(crate) fn lay_out(boxes: &[OccluderBox]) -> (Vec<OccluderBox>, u32)
 {
     let (mut stretches, mut out): (Vec<OccluderBox>, Vec<OccluderBox>) =
@@ -82,9 +81,9 @@ pub(crate) fn lay_out(boxes: &[OccluderBox]) -> (Vec<OccluderBox>, u32)
                 lists.push(*stretch);
             }
         }
-        fill.params[0] = (walked as usize + start) as f32;
-        fill.params[1] = (lists.len() - start) as f32;
-        fill.params[2] = outline_reach(fill).min(REACH_ANY);
+        fill.list_start = walked + start as u32;
+        fill.list_len = (lists.len() - start) as u32;
+        fill.list_reach = outline_reach(fill).min(REACH_ANY);
     }
     out.extend(lists);
     (out, walked)
@@ -130,6 +129,7 @@ mod tests
             lit_floor: 0.0,
             lit_through: 0.0,
             part,
+            ..default()
         }
     }
 
@@ -154,8 +154,8 @@ mod tests
         assert_eq!(walked, 2);
         assert_eq!(laid.len(), 3);
         let fill = laid.iter().find(|b| b.part == OccluderPart::Fill).unwrap();
-        assert_eq!((fill.params[0], fill.params[1]), (2.0, 1.0));
-        assert_eq!(fill.params[2], 0.1 * DEPTHS_TO_LEAST_FADE);
+        assert_eq!((fill.list_start, fill.list_len), (2, 1));
+        assert_eq!(fill.list_reach, 0.1 * DEPTHS_TO_LEAST_FADE);
         assert_eq!(laid[2].center, near.center);
     }
 
@@ -174,6 +174,6 @@ mod tests
         far.lit_floor = 1.0;
         let (laid, walked) = lay_out(&[fill, far]);
         assert_eq!((walked, laid.len()), (1, 2));
-        assert_eq!((laid[0].params[1], laid[0].params[2]), (1.0, REACH_ANY));
+        assert_eq!((laid[0].list_len, laid[0].list_reach), (1, REACH_ANY));
     }
 }

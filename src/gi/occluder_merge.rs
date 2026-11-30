@@ -16,7 +16,8 @@ use crate::gi::types::OccluderPart;
 
 /// One occluder as the SDF pass sees it: a box of half size `h_extent`,
 /// turned by `rotation`, around `center`, its corners rounded by `radius`.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// A fill's outline list is laid after the merge (`outline_lists`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct OccluderBox
 {
     pub center:      Vec2,
@@ -29,6 +30,9 @@ pub(crate) struct OccluderBox
     pub lit_floor:   f32,
     pub lit_through: f32,
     pub part:        OccluderPart,
+    pub list_start:  u32,
+    pub list_len:    u32,
+    pub list_reach:  f32,
 }
 
 /// How near two lengths count as equal, as a fraction of the box's size:
@@ -132,16 +136,17 @@ pub(crate) fn merge_rows(boxes: &[OccluderBox]) -> Vec<OccluderBox>
         );
         let reach = (order[i - 1].1 - order[run_start].1) / 2.0;
         merged.push(OccluderBox {
-            center:      (first.center + last.center) / 2.0,
-            rotation:    first.rotation,
-            h_extent:    Vec2::new(first.h_extent.x + reach, first.h_extent.y),
-            radius:      first.radius,
-            kind:        first.kind,
-            params:      first.params,
-            lit_depth:   first.lit_depth,
-            lit_floor:   first.lit_floor,
+            center: (first.center + last.center) / 2.0,
+            rotation: first.rotation,
+            h_extent: Vec2::new(first.h_extent.x + reach, first.h_extent.y),
+            radius: first.radius,
+            kind: first.kind,
+            params: first.params,
+            lit_depth: first.lit_depth,
+            lit_floor: first.lit_floor,
             lit_through: first.lit_through,
-            part:        first.part,
+            part: first.part,
+            ..default()
         });
         run_start = i;
     }
@@ -156,16 +161,17 @@ mod tests
     fn tile(x: f32, y: f32) -> OccluderBox
     {
         OccluderBox {
-            center:      Vec2::new(x, y),
-            rotation:    Quat::IDENTITY,
-            h_extent:    Vec2::splat(0.25),
-            radius:      0.0,
-            kind:        0,
-            params:      [0.0; 8],
-            lit_depth:   0.0,
-            lit_floor:   0.0,
+            center: Vec2::new(x, y),
+            rotation: Quat::IDENTITY,
+            h_extent: Vec2::splat(0.25),
+            radius: 0.0,
+            kind: 0,
+            params: [0.0; 8],
+            lit_depth: 0.0,
+            lit_floor: 0.0,
             lit_through: 0.0,
-            part:        OccluderPart::Whole,
+            part: OccluderPart::Whole,
+            ..default()
         }
     }
 
@@ -217,6 +223,7 @@ mod tests
                 lit_floor: 0.0,
                 lit_through: 0.0,
                 part: OccluderPart::Whole,
+                ..default()
             })
             .collect();
         let merged = merge_rows(&row);

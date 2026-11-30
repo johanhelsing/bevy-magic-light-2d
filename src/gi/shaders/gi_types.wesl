@@ -31,6 +31,11 @@ struct LightOccluder {
     lit_through: f32,
     // 0 a shape of its own, 1 a fill, 2 an outline stretch (`OccluderPart`).
     part: u32,
+    // A fill's outline stretches, after every occluder the pass walks, and
+    // how deep inside they are measured (`gi/outline_lists.rs`).
+    list_start: u32,
+    list_len: u32,
+    list_reach: f32,
 }
 
 struct LightOccluderBuffer {

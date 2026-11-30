@@ -70,6 +70,10 @@ pub struct GpuLightOccluder2D {
     pub lit_through: f32,
     /// `OccluderPart::gpu`.
     pub part: u32,
+    /// A fill's outline stretches and their reach (`outline_lists`).
+    pub list_start: u32,
+    pub list_len: u32,
+    pub list_reach: f32,
 }
 
 #[rustfmt::skip]

@@ -80,6 +80,10 @@ fn exit_toward(
     return vec3<f32>(p + dir * min(walked, reach), inside);
 }
 
+// A fade below this lights nothing a screen shows (under one step of 8 bits),
+// so a probe that deep is a cave's and skips its marches.
+const LEAST_FADE: f32 = 1.0 / 256.0;
+
 // How much of its surface's light a point `sdf_at_p` into an occluder gets:
 // faded by depth over the occluder's `lit_depth`, never below its
 // `lit_floor`; 1 outside. An occluder with no depth gives its floor alone.
@@ -92,7 +96,8 @@ fn interior_fade(sdf_at_p: f32, interior: vec2<f32>) -> f32 {
     if interior.x <= 0.0 {
         return floor;
     }
-    return max(floor, exp(sdf_at_p / interior.x));
+    let faded = exp(sdf_at_p / interior.x);
+    return max(floor, select(faded, 0.0, faded < LEAST_FADE));
 }
 
 struct RayMarchResult {

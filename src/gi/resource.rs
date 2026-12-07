@@ -15,11 +15,10 @@ pub struct TargetScalingParams
     /// How many of the window's pixels the lighting runs at, each way: 1
     /// lights every pixel, 0.5 a quarter of them. The probe grid, the
     /// filter and every target they write follow it, and the composite
-    /// stretches the result over the window. The passes after the SDF cost
-    /// less with it, though not by its square: at 0.5 they took 35 to 47 %
-    /// of their time at 1 on an RTX 2070 Super at 2560x1374. The light loses
-    /// detail at a shadow's edge and on a lit face. The SDF follows the
-    /// window and `sdf_scale` alone.
+    /// stretches the result over the window. Lower costs the passes after
+    /// the SDF less, though not by its square, and loses detail at a
+    /// shadow's edge and on a lit face. The SDF follows the window and
+    /// `sdf_scale` alone.
     pub lighting_scale: f32,
 }
 

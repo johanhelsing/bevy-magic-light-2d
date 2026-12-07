@@ -258,8 +258,8 @@ pub fn system_extract_pipeline_assets(
 
             camera_params.view_proj = projection * inverse_view;
             camera_params.inverse_view_proj = view * inverse_projection;
-            // The passes' screen is the lighting's, at `lighting_scale` of
-            // the window.
+            // The passes' screen is the lighting's, the window scaled down
+            // to at most `lighting_max_height` rows.
             camera_params.screen_size = gpu_target_sizes.light_target_size;
             camera_params.screen_size_inv = 1.0 / gpu_target_sizes.light_target_size;
 

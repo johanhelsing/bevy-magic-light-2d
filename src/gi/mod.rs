@@ -164,8 +164,8 @@ pub fn handle_window_resize(
         return;
     }
 
-    // The window's own targets follow the window alone: a drag of the
-    // lighting's scale makes the light's targets anew and leaves them be.
+    // The window's own targets follow the window alone: a new cap on the
+    // lighting's height makes the light's targets anew and leaves them be.
     let window_changed = new_sizes.primary_target_usize != res_target_sizes.primary_target_usize;
     *res_target_sizes = new_sizes;
 

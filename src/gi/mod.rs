@@ -148,20 +148,28 @@ pub fn handle_window_resize(
 
     mut window_resized_evr: MessageReader<WindowResized>,
 ) {
-    for _ in window_resized_evr.read() {
-        let window = query_window
-            .single()
-            .expect("Expected exactly one primary window");
+    // A resize, or a change of the settings that may scale a target.
+    let resized = window_resized_evr.read().count() > 0;
+    if !resized && !res_plugin_config.is_changed() {
+        return;
+    }
+    let window = query_window
+        .single()
+        .expect("Expected exactly one primary window");
 
-        let new_sizes =
-            ComputedTargetSizes::from_window(window, &res_plugin_config.target_scaling_params);
+    let new_sizes =
+        ComputedTargetSizes::from_window(window, &res_plugin_config.target_scaling_params);
 
-        if !new_sizes.is_valid() || new_sizes.primary_target_usize == res_target_sizes.primary_target_usize {
-            continue;
-        }
+    if !new_sizes.is_valid() || new_sizes == *res_target_sizes {
+        return;
+    }
 
-        *res_target_sizes = new_sizes;
+    // The window's own targets follow the window alone: a drag of the
+    // lighting's scale makes the light's targets anew and leaves them be.
+    let window_changed = new_sizes.primary_target_usize != res_target_sizes.primary_target_usize;
+    *res_target_sizes = new_sizes;
 
+    if window_changed {
         assets_mesh.insert(
             POST_PROCESSING_RECT.id(),
             Mesh::from(Rectangle::new(
@@ -169,13 +177,15 @@ pub fn handle_window_resize(
                 res_target_sizes.primary_target_size.y,
             )),
         ).expect("failed to insert mesh");
+    }
 
-        assets_material.insert(
-            POST_PROCESSING_MATERIAL.id(),
-            PostProcessingMaterial::create(&res_camera_targets, &res_gi_targets_wrapper),
-        ).expect("failed to insert material");
+    assets_material.insert(
+        POST_PROCESSING_MATERIAL.id(),
+        PostProcessingMaterial::create(&res_camera_targets, &res_gi_targets_wrapper),
+    ).expect("failed to insert material");
 
-        *res_gi_targets_wrapper = GiTargetsWrapper{targets: Some(GiTargets::create(&mut assets_image, &res_target_sizes))};
+    *res_gi_targets_wrapper = GiTargetsWrapper{targets: Some(GiTargets::create(&mut assets_image, &res_target_sizes))};
+    if window_changed {
         *res_camera_targets = CameraTargets::create(&mut assets_image, &res_target_sizes);
     }
 }
@@ -214,7 +224,7 @@ fn light_pass_2d(world: &World, mut render_context: RenderContext) {
             ) {
                 let sdf_grid = target_sizes.sdf_target_usize / WORKGROUP_SIZE;
                 let probe_grid = target_sizes.probe_grid_usize / WORKGROUP_SIZE;
-                let filter_grid = util::align_to_work_group_grid(target_sizes.primary_target_isize).as_uvec2() / WORKGROUP_SIZE;
+                let filter_grid = util::align_to_work_group_grid(target_sizes.light_target_isize).as_uvec2() / WORKGROUP_SIZE;
 
                 // One compute pass each, so a GPU timestamp (`RenderDiagnosticsPlugin`,
                 // `render/gi_*/elapsed_gpu`) reads what each stage costs.

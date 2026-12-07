@@ -258,14 +258,10 @@ pub fn system_extract_pipeline_assets(
 
             camera_params.view_proj = projection * inverse_view;
             camera_params.inverse_view_proj = view * inverse_projection;
-            camera_params.screen_size = Vec2::new(
-                gpu_target_sizes.primary_target_size.x,
-                gpu_target_sizes.primary_target_size.y,
-            );
-            camera_params.screen_size_inv = Vec2::new(
-                1.0 / gpu_target_sizes.primary_target_size.x,
-                1.0 / gpu_target_sizes.primary_target_size.y,
-            );
+            // The passes' screen is the lighting's, at `lighting_scale` of
+            // the window.
+            camera_params.screen_size = gpu_target_sizes.light_target_size;
+            camera_params.screen_size_inv = 1.0 / gpu_target_sizes.light_target_size;
 
             camera_params.sdf_scale     = Vec2::splat(SDF_VIEW_SCALE);
             camera_params.inv_sdf_scale = Vec2::splat(1. / SDF_VIEW_SCALE);

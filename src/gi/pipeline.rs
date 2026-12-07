@@ -23,7 +23,10 @@ const SDF_TARGET_FORMAT: TextureFormat = TextureFormat::Rgba16Float;
 const SS_PROBE_TARGET_FORMAT: TextureFormat = TextureFormat::Rgba16Float;
 const SS_BOUNCE_TARGET_FORMAT: TextureFormat = TextureFormat::Rgba32Float;
 const SS_BLEND_TARGET_FORMAT: TextureFormat = TextureFormat::Rgba32Float;
-const SS_FILTER_TARGET_FORMAT: TextureFormat = TextureFormat::Rgba32Float;
+// Half floats: the composite blends between its texels when the light runs
+// below the window's size, many times a pixel, and a blended read of a
+// 32-bit float costs several of a 16-bit one.
+const SS_FILTER_TARGET_FORMAT: TextureFormat = TextureFormat::Rgba16Float;
 const SS_POSE_TARGET_FORMAT: TextureFormat = TextureFormat::Rg32Float;
 
 const SDF_PIPELINE_ENTRY: &str = "main";
@@ -61,12 +64,12 @@ impl GiTargets
             ImageFilterMode::Linear,
         );
         let ss_probe_tex = create_texture_2d(
-            sizes.primary_target_usize.into(),
+            sizes.light_target_usize.into(),
             SS_PROBE_TARGET_FORMAT,
             ImageFilterMode::Nearest,
         );
         let ss_bounce_tex = create_texture_2d(
-            sizes.primary_target_usize.into(),
+            sizes.light_target_usize.into(),
             SS_BOUNCE_TARGET_FORMAT,
             ImageFilterMode::Nearest,
         );
@@ -75,13 +78,20 @@ impl GiTargets
             SS_BLEND_TARGET_FORMAT,
             ImageFilterMode::Nearest,
         );
+        // The composite reads the filtered light at the window's pixels:
+        // stretched over a larger window it is blended between texels, at
+        // the window's own size each pixel reads its own texel.
         let ss_filter_tex = create_texture_2d(
-            sizes.primary_target_usize.into(),
+            sizes.light_target_usize.into(),
             SS_FILTER_TARGET_FORMAT,
-            ImageFilterMode::Nearest,
+            if sizes.light_target_usize == sizes.primary_target_usize {
+                ImageFilterMode::Nearest
+            } else {
+                ImageFilterMode::Linear
+            },
         );
         let ss_pose_tex = create_texture_2d(
-            sizes.primary_target_usize.into(),
+            sizes.light_target_usize.into(),
             SS_POSE_TARGET_FORMAT,
             ImageFilterMode::Nearest,
         );

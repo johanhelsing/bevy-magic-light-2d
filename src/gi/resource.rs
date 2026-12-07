@@ -11,14 +11,26 @@ use crate::gi::util;
 pub struct TargetScalingParams
 {
     /// Scale factor for SDF map.
-    pub sdf_scale: f32,
+    pub sdf_scale:      f32,
+    /// How many of the window's pixels the lighting runs at, each way: 1
+    /// lights every pixel, 0.5 a quarter of them. The probe grid, the
+    /// filter and every target they write follow it, and the composite
+    /// stretches the result over the window. The passes after the SDF cost
+    /// less with it, though not by its square: at 0.5 they took 35 to 47 %
+    /// of their time at 1 on an RTX 2070 Super at 2560x1374. The light loses
+    /// detail at a shadow's edge and on a lit face. The SDF follows the
+    /// window and `sdf_scale` alone.
+    pub lighting_scale: f32,
 }
 
 impl Default for TargetScalingParams
 {
     fn default() -> Self
     {
-        Self { sdf_scale: 0.5 }
+        Self {
+            sdf_scale:      0.5,
+            lighting_scale: 1.0,
+        }
     }
 }
 
@@ -109,12 +121,19 @@ impl Default for LightPassParams
     }
 }
 
-#[derive(Default, Debug, Resource, Copy, Clone)]
+#[derive(Default, Debug, Resource, Copy, Clone, PartialEq)]
 pub struct ComputedTargetSizes
 {
+    /// The window's size: the camera targets and the composite.
     pub primary_target_size:  Vec2,
     pub primary_target_isize: IVec2,
     pub primary_target_usize: UVec2,
+
+    /// The lighting's screen: the window at `lighting_scale`. The probe
+    /// grid, the filter and the passes' screen space are in its pixels.
+    pub light_target_size:  Vec2,
+    pub light_target_isize: IVec2,
+    pub light_target_usize: UVec2,
 
     pub sdf_target_size:  Vec2,
     pub sdf_target_isize: IVec2,
@@ -140,13 +159,21 @@ impl ComputedTargetSizes
         sizes.primary_target_isize = sizes.primary_target_size.as_ivec2();
         sizes.primary_target_usize = sizes.primary_target_size.as_uvec2();
 
+        // Whole pixels, so the passes' screen is the size of the targets
+        // they write and the composite stretches them over the window.
+        sizes.light_target_size = (primary_size * params.lighting_scale)
+            .floor()
+            .max(Vec2::ONE);
+        sizes.light_target_isize = sizes.light_target_size.as_ivec2();
+        sizes.light_target_usize = sizes.light_target_size.as_uvec2();
+
         sizes.sdf_target_size = primary_size * params.sdf_scale;
         sizes.sdf_target_isize =
             util::align_to_work_group_grid(sizes.sdf_target_size.ceil().as_ivec2());
         sizes.sdf_target_usize = sizes.sdf_target_isize.as_uvec2();
 
         sizes.probe_grid_isize = util::align_to_work_group_grid(
-            (sizes.primary_target_size / (GI_SCREEN_PROBE_SIZE as f32))
+            (sizes.light_target_size / (GI_SCREEN_PROBE_SIZE as f32))
                 .ceil()
                 .as_ivec2(),
         );
@@ -160,9 +187,64 @@ impl ComputedTargetSizes
     {
         self.primary_target_usize.x > 0
             && self.primary_target_usize.y > 0
+            && self.light_target_usize.x > 0
+            && self.light_target_usize.y > 0
             && self.sdf_target_usize.x > 0
             && self.sdf_target_usize.y > 0
             && self.probe_grid_usize.x > 0
             && self.probe_grid_usize.y > 0
+    }
+}
+
+#[cfg(test)]
+mod tests
+{
+    use bevy::window::WindowResolution;
+
+    use super::*;
+
+    fn sizes(width: u32, height: u32, lighting_scale: f32) -> ComputedTargetSizes
+    {
+        let window = Window {
+            resolution: WindowResolution::new(width, height),
+            ..default()
+        };
+        ComputedTargetSizes::from_window(
+            &window,
+            &TargetScalingParams {
+                lighting_scale,
+                ..default()
+            },
+        )
+    }
+
+    #[test]
+    fn at_one_the_light_is_the_window()
+    {
+        let s = sizes(2560, 1374, 1.0);
+        assert_eq!(s.light_target_size, s.primary_target_size);
+        assert_eq!(s.light_target_usize, UVec2::new(2560, 1374));
+        // One probe per 4x4 pixels, rounded up to whole work groups of 8.
+        assert_eq!(s.probe_grid_usize, UVec2::new(640, 344));
+    }
+
+    #[test]
+    fn the_light_and_its_probes_follow_the_scale_and_the_rest_the_window()
+    {
+        let s = sizes(2560, 1374, 0.5);
+        assert_eq!(s.primary_target_usize, UVec2::new(2560, 1374));
+        assert_eq!(s.light_target_usize, UVec2::new(1280, 687));
+        assert_eq!(s.light_target_size, Vec2::new(1280.0, 687.0));
+        assert_eq!(s.probe_grid_usize, UVec2::new(320, 176));
+        assert_eq!(s.sdf_target_usize, sizes(2560, 1374, 1.0).sdf_target_usize);
+        assert!(s.is_valid());
+    }
+
+    #[test]
+    fn a_tiny_scale_keeps_a_pixel()
+    {
+        let s = sizes(100, 100, 0.0);
+        assert_eq!(s.light_target_usize, UVec2::ONE);
+        assert!(s.is_valid());
     }
 }

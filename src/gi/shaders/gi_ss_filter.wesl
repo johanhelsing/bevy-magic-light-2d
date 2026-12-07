@@ -8,7 +8,7 @@ import super::gi_raymarch::{raymarch_primary, lit_from};
 @group(0) @binding(3) var          sdf_in:            texture_2d<f32>;
 @group(0) @binding(4) var          sdf_in_sampler:    sampler;
 @group(0) @binding(5) var          ss_blend_in:       texture_storage_2d<rgba32float, read>;
-@group(0) @binding(6) var          ss_filter_out:     texture_storage_2d<rgba32float, write>;
+@group(0) @binding(6) var          ss_filter_out:     texture_storage_2d<rgba16float, write>;
 @group(0) @binding(7) var          ss_pose_out:      texture_storage_2d<rg32float, write>;
 
 // Spatial Gaussian: standard bilateral, sigma = probe_size pixels.

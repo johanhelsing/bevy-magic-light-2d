@@ -104,6 +104,13 @@ pub struct LightPassParams {
     /// outside is, in probe cells, in the irradiance filter. 1 is one
     /// cell either side of the boundary.
     pub boundary_cells: f32,
+
+    /// The least light a lamp may add to a probe, unshadowed (1.0 shows a
+    /// sprite as drawn), for the probe to march toward it. A lamp that
+    /// would add no more is not marched toward and adds nothing there. The
+    /// marches are most of the probe pass's cost, and a far lamp's the
+    /// longest. 0 skips only a lamp that adds nothing at all.
+    pub least_light: f32,
 }
 
 impl Default for LightPassParams
@@ -118,6 +125,7 @@ impl Default for LightPassParams
             indirect_rays_per_sample:    32,
             indirect_rays_radius_factor: 3.5,
             boundary_cells:              1.0,
+            least_light:                 0.0,
         }
     }
 }

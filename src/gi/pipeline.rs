@@ -27,7 +27,6 @@ const SS_BLEND_TARGET_FORMAT: TextureFormat = TextureFormat::Rgba32Float;
 // below the window's size, many times a pixel, and a blended read of a
 // 32-bit float costs several of a 16-bit one.
 const SS_FILTER_TARGET_FORMAT: TextureFormat = TextureFormat::Rgba16Float;
-const SS_POSE_TARGET_FORMAT: TextureFormat = TextureFormat::Rg32Float;
 
 const SDF_PIPELINE_ENTRY: &str = "main";
 const SS_PROBE_PIPELINE_ENTRY: &str = "main";
@@ -51,7 +50,6 @@ pub struct GiTargets
     pub ss_bounce_target: Handle<Image>,
     pub ss_blend_target:  Handle<Image>,
     pub ss_filter_target: Handle<Image>,
-    pub ss_pose_target:   Handle<Image>,
 }
 
 impl GiTargets
@@ -90,18 +88,12 @@ impl GiTargets
                 ImageFilterMode::Linear
             },
         );
-        let ss_pose_tex = create_texture_2d(
-            sizes.light_target_usize.into(),
-            SS_POSE_TARGET_FORMAT,
-            ImageFilterMode::Nearest,
-        );
 
         let sdf_target = uuid_handle!("00000000-0000-0000-212d-fedea82bb2d7");
         let ss_probe_target = uuid_handle!("00000000-0000-0000-2f81-c2ac3e832cda");
         let ss_bounce_target = uuid_handle!("00000000-0000-0000-2c62-8c87580fa5a7");
         let ss_blend_target = uuid_handle!("00000000-0000-0000-6c00-54342dfbf209");
         let ss_filter_target = uuid_handle!("00000000-0000-0000-7996-26a4fdeb17e4");
-        let ss_pose_target = uuid_handle!("00000000-0000-0000-419d-d117fc4b32d6");
 
         images
             .insert(sdf_target.id(), sdf_tex)
@@ -118,9 +110,6 @@ impl GiTargets
         images
             .insert(ss_filter_target.id(), ss_filter_tex)
             .expect("failed to insert image");
-        images
-            .insert(ss_pose_target.id(), ss_pose_tex)
-            .expect("failed to insert image");
 
         Self {
             sdf_target,
@@ -128,7 +117,6 @@ impl GiTargets
             ss_bounce_target,
             ss_blend_target,
             ss_filter_target,
-            ss_pose_target,
         }
     }
 }
@@ -258,14 +246,12 @@ pub fn system_queue_bind_groups(
             Some(ss_bounce_image),
             Some(ss_blend_image),
             Some(ss_filter_image),
-            Some(ss_pose_image),
         ) = (
             gpu_images.get(&targets.sdf_target),
             gpu_images.get(&targets.ss_probe_target),
             gpu_images.get(&targets.ss_bounce_target),
             gpu_images.get(&targets.ss_blend_target),
             gpu_images.get(&targets.ss_filter_target),
-            gpu_images.get(&targets.ss_pose_target),
         )
         else {
             // Clear stale bind groups so the render node doesn't use old GPU textures.
@@ -438,10 +424,6 @@ pub fn system_queue_bind_groups(
                 BindGroupEntry {
                     binding:  6,
                     resource: BindingResource::TextureView(&ss_filter_image.texture_view),
-                },
-                BindGroupEntry {
-                    binding:  7,
-                    resource: BindingResource::TextureView(&ss_pose_image.texture_view),
                 },
             ],
         );
@@ -808,17 +790,6 @@ impl FromWorld for LightPassPipeline
                     ty:         BindingType::StorageTexture {
                         access:         StorageTextureAccess::WriteOnly,
                         format:         SS_FILTER_TARGET_FORMAT,
-                        view_dimension: TextureViewDimension::D2,
-                    },
-                    count:      None,
-                },
-                // SS pose.
-                BindGroupLayoutEntry {
-                    binding:    7,
-                    visibility: ShaderStages::COMPUTE,
-                    ty:         BindingType::StorageTexture {
-                        access:         StorageTextureAccess::WriteOnly,
-                        format:         SS_POSE_TARGET_FORMAT,
                         view_dimension: TextureViewDimension::D2,
                     },
                     count:      None,

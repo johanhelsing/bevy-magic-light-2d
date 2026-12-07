@@ -120,7 +120,7 @@ fn main(@builtin(global_invocation_id) invocation_id: vec3<u32>) {
         store_probe(tile_xy, frame_index, halton_jitter, probe_irradiance);
         return;
     }
-    let lit_at    = lit_from(probe_center_world, probe_sdf, sdf_in, sdf_in_sampler, camera_params);
+    let lit_at    = lit_from(probe_center_world, probe_sdf, sdf_in, sdf_in_sampler, camera_params).at;
     // A probe inside an occluder is lit as the surface it was pushed out
     // to, which faces the way it was pushed. Each lamp lights it by the
     // cosine between that and the way to the lamp, so a lamp skimming a
@@ -185,6 +185,22 @@ fn main(@builtin(global_invocation_id) invocation_id: vec3<u32>) {
             light_fade = interior_fade(-exit.z, interior);
         }
 
+        // What the lamp adds here unshadowed. A lamp that adds too little
+        // to show is not marched toward (`LightPassParams::least_light`):
+        // the march is most of what a probe costs, and a far lamp's is the
+        // longest.
+        let att = light_attenuation_r_two(
+            probe_center_world,
+            light.center,
+            light.falloff.x,
+            light.falloff.y,
+            light.falloff.z,
+        );
+        let lit = light.color * att * light.intensity * cone * light_fade;
+        if (max(abs(lit.x), max(abs(lit.y), abs(lit.z))) <= cfg.least_light) {
+            continue;
+        }
+
         let ray_result = raymarch_primary(
             march_from,
             light.center,
@@ -195,16 +211,8 @@ fn main(@builtin(global_invocation_id) invocation_id: vec3<u32>) {
             0.3
         );
 
-        let att = light_attenuation_r_two(
-            probe_center_world,
-            light.center,
-            light.falloff.x,
-            light.falloff.y,
-            light.falloff.z,
-        );
-
         if (ray_result.success > 0) {
-            probe_irradiance += light.color * att * light.intensity * cone * light_fade;
+            probe_irradiance += lit;
         }
     }
 

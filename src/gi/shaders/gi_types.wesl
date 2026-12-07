@@ -68,6 +68,7 @@ struct LightPassParams {
     indirect_rays_per_sample:    i32,
     indirect_rays_radius_factor: f32,
     boundary_cells:              f32,
+    least_light:                 f32,
 }
 
 struct SkyShade {

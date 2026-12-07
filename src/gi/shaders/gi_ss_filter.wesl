@@ -1,6 +1,6 @@
 import super::gi_types::{LightPassParams, ProbeDataBuffer};
 import super::gi_camera::{CameraParams, screen_to_world, screen_to_ndc, world_to_sdf_uv, bilinear_sample_r};
-import super::gi_raymarch::{raymarch_primary, lit_from};
+import super::gi_raymarch::{raymarch_primary_from, lit_from, first_step};
 
 @group(0) @binding(0) var<uniform> camera_params:     CameraParams;
 @group(0) @binding(1) var<uniform> cfg:               LightPassParams;
@@ -9,7 +9,6 @@ import super::gi_raymarch::{raymarch_primary, lit_from};
 @group(0) @binding(4) var          sdf_in_sampler:    sampler;
 @group(0) @binding(5) var          ss_blend_in:       texture_storage_2d<rgba32float, read>;
 @group(0) @binding(6) var          ss_filter_out:     texture_storage_2d<rgba16float, write>;
-@group(0) @binding(7) var          ss_pose_out:      texture_storage_2d<rg32float, write>;
 
 // Spatial Gaussian: standard bilateral, sigma = probe_size pixels.
 // Adjacent probes are probe_size pixels apart → weight ≈ 0.61.
@@ -43,8 +42,72 @@ fn blend_bilinear(screen_pose: vec2<i32>) -> vec3<f32> {
     return mix(top, bot, f.y);
 }
 
+fn sdf_at(p: vec2<f32>) -> f32 {
+    return bilinear_sample_r(sdf_in, sdf_in_sampler,
+        world_to_sdf_uv(p, camera_params.view_proj, camera_params.inv_sdf_scale));
+}
+
+// A probe a tap reads: its world position (xy), how far outside an occluder
+// it is (z), and whether it is on screen (w, 1 or 0); and its blended light.
+struct Tap {
+    place: vec4<f32>,
+    light: vec3<f32>,
+}
+
+fn read_tap(p_grid_pose: vec2<i32>, eps: f32) -> Tap {
+    // Use probe tile center so distance is symmetric within the tile.
+    let p_screen_pose = p_grid_pose * cfg.probe_size + cfg.probe_size / 2;
+
+    // Discard offscreen;
+    let p_ndc = screen_to_ndc(p_screen_pose, camera_params.screen_size, camera_params.screen_size_inv);
+    if any(p_ndc < vec2<f32>(-1.0)) || any(p_ndc > vec2<f32>(1.0)) {
+        return Tap(vec4<f32>(0.0), vec3<f32>(0.0));
+    }
+
+    let p_world_pose = screen_to_world(
+        p_screen_pose,
+        camera_params.screen_size,
+        camera_params.inverse_view_proj,
+        camera_params.screen_size_inv,
+    );
+
+    let p_sample = textureLoad(ss_blend_in, p_grid_pose).xyz;
+
+    let probe_sdf = sdf_at(p_world_pose);
+    let probe_outside  = smoothstep(-eps, eps, probe_sdf);
+    return Tap(vec4<f32>(p_world_pose, probe_outside, 1.0), p_sample);
+}
+
+// Every pixel of a work group reads its taps from the same few probes, so
+// the group reads each of them once, here, and its pixels read them from
+// this. It holds up to 8x8 probes: at a probe size of 4, a kernel of up to
+// 3 either way. Past that, each pixel reads its own taps.
+var<workgroup> group_tap_place: array<vec4<f32>, 64>;
+var<workgroup> group_tap_light: array<vec3<f32>, 64>;
+
 @compute @workgroup_size(8, 8, 1)
-fn main(@builtin(global_invocation_id) invocation_id: vec3<u32>) {
+fn main(
+    @builtin(global_invocation_id) invocation_id: vec3<u32>,
+    @builtin(local_invocation_index) local_index: u32,
+    @builtin(workgroup_id) group_id: vec3<u32>,
+) {
+    let kernel_hl = i32(cfg.smooth_kernel_size_w);
+    let kernel_hr = i32(cfg.smooth_kernel_size_h);
+    let eps = camera_params.pixel_world_size.x * f32(cfg.probe_size) * cfg.boundary_cells;
+    let group_cells = 8 / cfg.probe_size;
+    let tile = vec2<i32>(group_cells + 2 * kernel_hl, group_cells + 2 * kernel_hr);
+    let tiled = 8 % cfg.probe_size == 0 && tile.x * tile.y <= 64;
+    let tile_origin = vec2<i32>(group_id.xy) * group_cells - vec2<i32>(kernel_hl, kernel_hr);
+    if tiled {
+        let i = i32(local_index);
+        if i < tile.x * tile.y {
+            let tap = read_tap(tile_origin + vec2<i32>(i % tile.x, i / tile.x), eps);
+            group_tap_place[i] = tap.place;
+            group_tap_light[i] = tap.light;
+        }
+    }
+    workgroupBarrier();
+
     let screen_pose        = vec2<i32>(invocation_id.xy);
     let sample_world_pose  = screen_to_world(
         screen_pose,
@@ -67,19 +130,16 @@ fn main(@builtin(global_invocation_id) invocation_id: vec3<u32>) {
     // and its shrunk occluder, a few pixels) to whole 4-pixel cells, so a
     // face lit up or not by where it fell on the cell grid. The smoothstep
     // keeps a moving occluder's edge from popping.
-    let sample_sdf = bilinear_sample_r(sdf_in, sdf_in_sampler,
-        world_to_sdf_uv(sample_world_pose, camera_params.view_proj, camera_params.inv_sdf_scale));
-    let eps = camera_params.pixel_world_size.x * f32(cfg.probe_size) * cfg.boundary_cells;
+    let sample_sdf = sdf_at(sample_world_pose);
     let sample_outside = smoothstep(-eps, eps, sample_sdf);
     // The march fails at once from a point nearer the boundary than its
     // own minimum distance, which every pixel on the lit face is. Such a
     // pixel marches from itself pushed out along the SDF gradient to that
     // distance, so the face is classified at pixel resolution and still
     // sees only the probes it has line of sight to.
-    let march_origin = lit_from(sample_world_pose, sample_sdf, sdf_in, sdf_in_sampler, camera_params);
-
-    let kernel_hl = i32(cfg.smooth_kernel_size_w);
-    let kernel_hr = i32(cfg.smooth_kernel_size_h);
+    let march_from = lit_from(sample_world_pose, sample_sdf, sdf_in, sdf_in_sampler, camera_params);
+    // Every tap's march leaves from here: its first step is taken once.
+    let first = first_step(march_from, 0.0, 0.0, camera_params);
 
     var total_w = 0.0;
     var total_q = vec3<f32>(0.0);
@@ -91,27 +151,20 @@ fn main(@builtin(global_invocation_id) invocation_id: vec3<u32>) {
             let offset = vec2<i32>(i, j);
 
             let p_grid_pose   = base_probe_grid_pose + offset;
-            // Use probe tile center so distance is symmetric within the tile.
-            let p_screen_pose = (base_probe_grid_pose + offset) * cfg.probe_size + cfg.probe_size / 2;
-
-            // Discard offscreen;
-            let p_ndc = screen_to_ndc(p_screen_pose, camera_params.screen_size, camera_params.screen_size_inv);
-            if any(p_ndc < vec2<f32>(-1.0)) || any(p_ndc > vec2<f32>(1.0)) {
+            var tap: Tap;
+            if tiled {
+                let k = p_grid_pose - tile_origin;
+                let t = k.y * tile.x + k.x;
+                tap = Tap(group_tap_place[t], group_tap_light[t]);
+            } else {
+                tap = read_tap(p_grid_pose, eps);
+            }
+            if tap.place.w <= 0.0 {
                 continue;
             }
-
-            let p_world_pose = screen_to_world(
-                p_screen_pose,
-                camera_params.screen_size,
-                camera_params.inverse_view_proj,
-                camera_params.screen_size_inv,
-            );
-
-            let p_sample = textureLoad(ss_blend_in, p_grid_pose).xyz;
-
-            let probe_sdf = bilinear_sample_r(sdf_in, sdf_in_sampler,
-                world_to_sdf_uv(p_world_pose, camera_params.view_proj, camera_params.inv_sdf_scale));
-            let probe_outside  = smoothstep(-eps, eps, probe_sdf);
+            let p_world_pose  = tap.place.xy;
+            let probe_outside = tap.place.z;
+            let p_sample      = tap.light;
 
             // Penalise cross-boundary pairs: falls to 0 when sample and probe are
             // on opposite sides, stays near 1 when they are on the same side.
@@ -120,7 +173,7 @@ fn main(@builtin(global_invocation_id) invocation_id: vec3<u32>) {
 
             // Only raymarch when both points are clearly outside an occluder.
             let do_occlusion = sample_outside * probe_outside;
-            if do_occlusion > 0.5 && raymarch_primary(march_origin, p_world_pose,
+            if do_occlusion > 0.5 && raymarch_primary_from(march_from, first, p_world_pose,
                 8,
                 sdf_in,
                 sdf_in_sampler,
@@ -145,8 +198,5 @@ fn main(@builtin(global_invocation_id) invocation_id: vec3<u32>) {
         irradiance = total_q / total_w;
     }
 
-    let sdf_uv = world_to_sdf_uv(sample_world_pose, camera_params.view_proj, camera_params.inv_sdf_scale);
-
     textureStore(ss_filter_out, screen_pose, vec4<f32>(irradiance.xyz, 1.0));
-    textureStore(ss_pose_out, screen_pose, vec4<f32>(sdf_uv, 0.0,  0.0));
 }

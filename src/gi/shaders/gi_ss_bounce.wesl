@@ -2,7 +2,7 @@ import super::gi_types::LightPassParams;
 import super::gi_math::fast_normalize_2d;
 import super::gi_camera::{CameraParams, world_to_sdf_uv, bilinear_sample_rgba, bilinear_sample_r, sdf_interior, screen_to_world, world_to_screen, world_to_ndc, probe_jitter_offset_world};
 import super::gi_halton::radical_inverse_vdc;
-import super::gi_raymarch::{raymarch_bounce, lit_from, interior_fade};
+import super::gi_raymarch::{raymarch_bounce_from, lit_from, first_step, interior_fade};
 
 @group(0) @binding(0) var<uniform> camera_params:     CameraParams;
 @group(0) @binding(1) var<uniform> cfg:               LightPassParams;
@@ -55,7 +55,10 @@ fn main(@builtin(global_invocation_id) invocation_id: vec3<u32>) {
         textureStore(ss_bounce_out, out_atlas_tile_pose, vec4(cfg.direct_light_contrib * direct_irradiance, probe.w));
         return;
     }
-    let lit_at    = lit_from(probe_center_world, probe_sdf, sdf_in, sdf_in_sampler, camera_params);
+    let lit       = lit_from(probe_center_world, probe_sdf, sdf_in, sdf_in_sampler, camera_params);
+    let lit_at    = lit.at;
+    // Every ray leaves from `lit_at`: its first step is taken once.
+    let first     = first_step(lit, camera_params.pixel_world_size.x, 0.3, camera_params);
 
     // Compute indirrect light.
     let mm                   = 0.7639320225; // Magic number.
@@ -97,8 +100,9 @@ fn main(@builtin(global_invocation_id) invocation_id: vec3<u32>) {
                 sin(base_angle),
             ));
 
-            var raymarch_sample_to_probe = raymarch_bounce(
-                lit_at,
+            var raymarch_sample_to_probe = raymarch_bounce_from(
+                lit,
+                first,
                 sample_world,
                 32,
                 sdf_in,

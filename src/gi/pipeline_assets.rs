@@ -297,6 +297,7 @@ pub fn system_extract_pipeline_assets(
         light_pass_params.indirect_rays_radius_factor = light_pass_config.indirect_rays_radius_factor;
         light_pass_params.indirect_rays_per_sample    = light_pass_config.indirect_rays_per_sample;
         light_pass_params.boundary_cells              = light_pass_config.boundary_cells;
+        light_pass_params.least_light                 = light_pass_config.least_light;
     }
 
     {

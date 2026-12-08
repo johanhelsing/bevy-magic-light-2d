@@ -263,7 +263,10 @@ mod tests
         };
         assert_eq!(module_path(&named).as_deref(), Some("game::star"));
         let loaded = Shader::from_wesl("", "shapes/rock.wesl");
-        assert_eq!(module_path(&loaded).as_deref(), Some("package::shapes::rock"));
+        assert_eq!(
+            module_path(&loaded).as_deref(),
+            Some("package::shapes::rock")
+        );
         let plain = Shader::from_wgsl("", "shapes/rock.wgsl");
         assert_eq!(module_path(&plain), None);
     }

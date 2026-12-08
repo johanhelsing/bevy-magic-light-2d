@@ -5,8 +5,8 @@ use bevy::render::extract_resource::ExtractResource;
 use bevy::render::render_asset::RenderAssets;
 use bevy::render::render_resource::*;
 use bevy::render::renderer::RenderDevice;
-use bevy::render::RenderApp;
 use bevy::render::texture::GpuImage;
+use bevy::render::RenderApp;
 
 use crate::gi::pipeline_assets::{load_embedded_shader, LightPassPipelineAssets};
 use crate::gi::resource::ComputedTargetSizes;
@@ -811,56 +811,56 @@ impl FromWorld for LightPassPipeline
         let pipeline_cache = world.resource_mut::<PipelineCache>();
 
         let sdf_pipeline = pipeline_cache.queue_compute_pipeline(ComputePipelineDescriptor {
-            label:                            Some("gi_sdf_pipeline".into()),
-            layout:                           vec![sdf_bind_group_layout.clone()],
-            shader:                           shader_sdf,
-            shader_defs:                      vec![],
-            entry_point:                      Some(SDF_PIPELINE_ENTRY.into()),
-            immediate_size:                   0,
+            label: Some("gi_sdf_pipeline".into()),
+            layout: vec![sdf_bind_group_layout.clone()],
+            shader: shader_sdf,
+            shader_defs: vec![],
+            entry_point: Some(SDF_PIPELINE_ENTRY.into()),
+            immediate_size: 0,
             zero_initialize_workgroup_memory: false,
             ..default()
         });
 
         let ss_probe_pipeline = pipeline_cache.queue_compute_pipeline(ComputePipelineDescriptor {
-            label:                            Some("gi_ss_probe_pipeline".into()),
-            layout:                           vec![ss_probe_bind_group_layout.clone()],
-            shader:                           gi_ss_probe,
-            shader_defs:                      vec![],
-            entry_point:                      Some(SS_PROBE_PIPELINE_ENTRY.into()),
-            immediate_size:                   0,
+            label: Some("gi_ss_probe_pipeline".into()),
+            layout: vec![ss_probe_bind_group_layout.clone()],
+            shader: gi_ss_probe,
+            shader_defs: vec![],
+            entry_point: Some(SS_PROBE_PIPELINE_ENTRY.into()),
+            immediate_size: 0,
             zero_initialize_workgroup_memory: false,
             ..default()
         });
 
         let ss_bounce_pipeline = pipeline_cache.queue_compute_pipeline(ComputePipelineDescriptor {
-            label:                            Some("gi_ss_bounce_pipeline".into()),
-            layout:                           vec![ss_bounce_bind_group_layout.clone()],
-            shader:                           gi_ss_bounce,
-            shader_defs:                      vec![],
-            entry_point:                      Some(SS_BOUNCE_PIPELINE_ENTRY.into()),
-            immediate_size:                   0,
+            label: Some("gi_ss_bounce_pipeline".into()),
+            layout: vec![ss_bounce_bind_group_layout.clone()],
+            shader: gi_ss_bounce,
+            shader_defs: vec![],
+            entry_point: Some(SS_BOUNCE_PIPELINE_ENTRY.into()),
+            immediate_size: 0,
             zero_initialize_workgroup_memory: false,
             ..default()
         });
 
         let ss_blend_pipeline = pipeline_cache.queue_compute_pipeline(ComputePipelineDescriptor {
-            label:                            Some("gi_blend_pipeline".into()),
-            layout:                           vec![ss_blend_bind_group_layout.clone()],
-            shader:                           gi_ss_blend,
-            shader_defs:                      vec![],
-            entry_point:                      Some(SS_BLEND_PIPELINE_ENTRY.into()),
-            immediate_size:                   0,
+            label: Some("gi_blend_pipeline".into()),
+            layout: vec![ss_blend_bind_group_layout.clone()],
+            shader: gi_ss_blend,
+            shader_defs: vec![],
+            entry_point: Some(SS_BLEND_PIPELINE_ENTRY.into()),
+            immediate_size: 0,
             zero_initialize_workgroup_memory: false,
             ..default()
         });
 
         let ss_filter_pipeline = pipeline_cache.queue_compute_pipeline(ComputePipelineDescriptor {
-            label:                            Some("gi_filer_pipeline".into()),
-            layout:                           vec![ss_filter_bind_group_layout.clone()],
-            shader:                           gi_ss_filter,
-            shader_defs:                      vec![],
-            entry_point:                      Some(SS_FILTER_PIPELINE_ENTRY.into()),
-            immediate_size:                   0,
+            label: Some("gi_filer_pipeline".into()),
+            layout: vec![ss_filter_bind_group_layout.clone()],
+            shader: gi_ss_filter,
+            shader_defs: vec![],
+            entry_point: Some(SS_FILTER_PIPELINE_ENTRY.into()),
+            immediate_size: 0,
             zero_initialize_workgroup_memory: false,
             ..default()
         });

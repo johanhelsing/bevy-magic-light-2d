@@ -738,10 +738,10 @@ fn setup(
             -1163.2,
             "outdoor_light_9",
             OmniLightSource2D {
-                intensity:          15.5,
-                falloff:            Vec3::new(50.0, 40.0, 0.03),
-                color:              Color::srgb_u8(0, 206, 94),
-                jitter_intensity:   9.04,
+                intensity: 15.5,
+                falloff: Vec3::new(50.0, 40.0, 0.03),
+                color: Color::srgb_u8(0, 206, 94),
+                jitter_intensity: 9.04,
                 jitter_translation: 3.0,
                 ..default()
             },
@@ -753,10 +753,10 @@ fn setup(
             -1210.0,
             "outdoor_light_10",
             OmniLightSource2D {
-                intensity:          15.5,
-                falloff:            Vec3::new(50.0, 40.0, 0.03),
-                color:              Color::srgb_u8(0, 206, 94),
-                jitter_intensity:   9.04,
+                intensity: 15.5,
+                falloff: Vec3::new(50.0, 40.0, 0.03),
+                color: Color::srgb_u8(0, 206, 94),
+                jitter_intensity: 9.04,
                 jitter_translation: 3.0,
                 ..default()
             },

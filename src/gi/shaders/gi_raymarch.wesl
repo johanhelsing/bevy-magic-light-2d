@@ -181,171 +181,85 @@ fn raymarch(
     return RayMarchResult(0, max_steps, h);
 }
 
-fn raymarch_primary(
-    in_ray_origin:      vec2<f32>,
-    in_ray_target:      vec2<f32>,
-    max_steps:          i32,
-    sdf:                texture_2d<f32>,
-    sdf_sampler:        sampler,
-    camera_params:      CameraParams,
-    rm_jitter_contrib:  f32,
-) -> RayMarchResult {
-
-    var ray_target  = in_ray_target;
-    var ray_origin  = in_ray_origin;
-
-    let ray_direction          = normalize(ray_target - ray_origin);
-    let stop_at                = distance_squared(ray_origin, ray_target);
-
-    var ray_progress:   f32    = 0.0;
-    var h                      = vec2<f32>(0.0);
-    var h_prev                 = h;
-    let min_sdf                = min_march_sdf(camera_params);
-
-    for (var i: i32 = 0; i < max_steps; i++) {
-
-        h_prev = h;
-        h = ray_origin + ray_progress * ray_direction;
-
-        if ray_progress * ray_progress >= stop_at {
-            return RayMarchResult(1, i, h_prev);
-        }
-
-
-        let uv = world_to_sdf_uv(h, camera_params.view_proj, camera_params.inv_sdf_scale);
-        if any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) {
-            return RayMarchResult(0, i, h_prev);
-        }
-
-        let scene_dist = bilinear_sample_r(sdf, sdf_sampler, uv);
-        if scene_dist <= min_sdf {
-            return RayMarchResult(0, i, h);
-        }
-
-        let ray_travel = max(abs(scene_dist), 0.0);
-
-        ray_progress += ray_travel * (1.0 - rm_jitter_contrib) + rm_jitter_contrib * ray_travel * hash(h);
-   }
-
-    return RayMarchResult(0, max_steps, h);
-}
-
-
-fn raymarch_bounce(
-    in_ray_origin:      vec2<f32>,
-    in_ray_target:      vec2<f32>,
-    max_steps:          i32,
-    sdf:                texture_2d<f32>,
-    sdf_sampler:        sampler,
-    camera_params:      CameraParams,
-    rm_jitter_contrib:  f32,
-) -> RayMarchResult {
-
-    var ray_target  = in_ray_target;
-    var ray_origin  = in_ray_origin;
-
-    let target_uv   = world_to_sdf_uv(ray_target, camera_params.view_proj, camera_params.inv_sdf_scale);
-    let target_dist = bilinear_sample_r(sdf, sdf_sampler, target_uv);
-
-    if (target_dist < 0.0) {
-        let temp = ray_target;
-        ray_target = ray_origin;
-        ray_origin = temp;
-    }
-
-    let ray_direction          = fast_normalize_2d(ray_target - ray_origin);
-    let stop_at                = distance_squared(ray_origin, ray_target);
-
-    var ray_progress:   f32    = 0.0;
-    var h                      = vec2<f32>(0.0);
-    var h_prev                 = h;
-    let min_sdf                = min_march_sdf(camera_params);
-
-    for (var i: i32 = 0; i < max_steps; i++) {
-
-        h_prev = h;
-        h = ray_origin + ray_progress * ray_direction;
-
-        if ray_progress * ray_progress >= stop_at {
-            return RayMarchResult(1, i, h_prev);
-        }
-
-        let uv = world_to_sdf_uv(h, camera_params.view_proj, camera_params.inv_sdf_scale);
-        if any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) {
-            return RayMarchResult(0, i, h_prev);
-        }
-
-        let scene_dist = bilinear_sample_r(sdf, sdf_sampler, uv);
-        if  scene_dist <= min_sdf {
-            return RayMarchResult(0, i, h);
-        }
-
-        let ray_travel = max(abs(scene_dist), camera_params.pixel_world_size.x);
-
-        ray_progress += ray_travel * (1.0 - rm_jitter_contrib)
-                      + rm_jitter_contrib * ray_travel * hash(h);
-    }
-
-    return RayMarchResult(0, max_steps, h);
-}
-
-// The first step of a march from `start`: a pixel marches toward each of its
+// How a march goes from where it starts: its first step, taken already,
+// and the rule for every step after. A pixel marches toward each of its
 // filter's taps from the same point, and a probe casts each of its bounce
-// rays from the same point, so each takes that step once and every march
-// goes on from it (`raymarch_primary_from`, `raymarch_bounce_from`). The
-// steps after it are walked as `raymarch_primary` and `raymarch_bounce`
-// walk theirs, so the marches end where those end.
+// rays from the same point, so each takes the first step once and every
+// march goes on from it.
 struct FirstStep {
     // How far it goes; 0 when the march fails where it starts.
-    travel: f32,
+    travel:     f32,
+    // The shortest step the march takes.
+    min_travel: f32,
+    // How much of each step is jittered by a hash of where it is.
+    jitter:     f32,
 }
 
-// `min_travel` is the shortest step the march takes: 0 for
-// `raymarch_primary`, a pixel for `raymarch_bounce`.
 fn first_step(
-    start:             Lit,
-    min_travel:        f32,
-    rm_jitter_contrib: f32,
-    camera_params:     CameraParams,
+    start:         Lit,
+    min_travel:    f32,
+    jitter:        f32,
+    camera_params: CameraParams,
 ) -> FirstStep {
     let uv = world_to_sdf_uv(start.at, camera_params.view_proj, camera_params.inv_sdf_scale);
     if any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) || start.sdf <= min_march_sdf(camera_params) {
-        return FirstStep(0.0);
+        return FirstStep(0.0, min_travel, jitter);
     }
     let ray_travel = max(abs(start.sdf), min_travel);
-    return FirstStep(ray_travel * (1.0 - rm_jitter_contrib) + rm_jitter_contrib * ray_travel * hash(start.at));
+    return FirstStep(ray_travel * (1.0 - jitter) + jitter * ray_travel * hash(start.at), min_travel, jitter);
 }
 
-// `raymarch_primary` from `start.at`, its first step taken already.
-fn raymarch_primary_from(
-    start:             Lit,
-    first:             FirstStep,
-    in_ray_target:     vec2<f32>,
-    max_steps:         i32,
-    sdf:               texture_2d<f32>,
-    sdf_sampler:       sampler,
-    camera_params:     CameraParams,
-    rm_jitter_contrib: f32,
+// A march toward a lamp or a filter tap: steps of any length.
+fn first_primary_step(start: Lit, jitter: f32, camera_params: CameraParams) -> FirstStep {
+    return first_step(start, 0.0, jitter, camera_params);
+}
+
+// A bounce ray: steps of at least a pixel, so a ray grazing an occluder
+// still gets somewhere in its 32 steps.
+fn first_bounce_step(start: Lit, jitter: f32, camera_params: CameraParams) -> FirstStep {
+    return first_step(start, camera_params.pixel_world_size.x, jitter, camera_params);
+}
+
+// Where a march from `p` starts, for a caller with no `Lit` of its own.
+fn start_at(
+    p:             vec2<f32>,
+    sdf:           texture_2d<f32>,
+    sdf_sampler:   sampler,
+    camera_params: CameraParams,
+) -> Lit {
+    return Lit(p, bilinear_sample_r(sdf, sdf_sampler,
+        world_to_sdf_uv(p, camera_params.view_proj, camera_params.inv_sdf_scale)));
+}
+
+// The march from `start` along `direction` until it has gone the root of
+// `stop_at` (success) or meets an occluder, leaves the distance texture or
+// runs out of steps.
+fn march_on(
+    start:         Lit,
+    first:         FirstStep,
+    direction:     vec2<f32>,
+    stop_at:       f32,
+    max_steps:     i32,
+    sdf:           texture_2d<f32>,
+    sdf_sampler:   sampler,
+    camera_params: CameraParams,
 ) -> RayMarchResult {
-    let ray_origin    = start.at;
-    let ray_direction = normalize(in_ray_target - ray_origin);
-    let stop_at       = distance_squared(ray_origin, in_ray_target);
     if stop_at <= 0.0 {
         return RayMarchResult(1, 0, vec2<f32>(0.0));
     }
     if first.travel <= 0.0 {
-        return RayMarchResult(0, 0, ray_origin);
+        return RayMarchResult(0, 0, start.at);
     }
 
     var ray_progress = first.travel;
-    var h            = ray_origin;
+    var h            = start.at;
     var h_prev       = h;
     let min_sdf      = min_march_sdf(camera_params);
 
     for (var i: i32 = 1; i < max_steps; i++) {
 
         h_prev = h;
-        h = ray_origin + ray_progress * ray_direction;
+        h = start.at + ray_progress * direction;
 
         if ray_progress * ray_progress >= stop_at {
             return RayMarchResult(1, i, h_prev);
@@ -361,72 +275,84 @@ fn raymarch_primary_from(
             return RayMarchResult(0, i, h);
         }
 
-        let ray_travel = max(abs(scene_dist), 0.0);
+        let ray_travel = max(abs(scene_dist), first.min_travel);
 
-        ray_progress += ray_travel * (1.0 - rm_jitter_contrib) + rm_jitter_contrib * ray_travel * hash(h);
+        ray_progress += ray_travel * (1.0 - first.jitter) + first.jitter * ray_travel * hash(h);
     }
 
     return RayMarchResult(0, max_steps, h);
 }
 
-// `raymarch_bounce` from `start.at`, its first step taken already. A ray
-// whose target is inside an occluder is walked from the target back, whole,
-// as `raymarch_bounce` walks it.
-fn raymarch_bounce_from(
-    start:             Lit,
-    first:             FirstStep,
+// Whether `in_ray_target` is in sight from `start.at`, marched from there
+// with its first step taken already (`first_primary_step`).
+fn raymarch_primary_from(
+    start:         Lit,
+    first:         FirstStep,
+    in_ray_target: vec2<f32>,
+    max_steps:     i32,
+    sdf:           texture_2d<f32>,
+    sdf_sampler:   sampler,
+    camera_params: CameraParams,
+) -> RayMarchResult {
+    return march_on(
+        start,
+        first,
+        normalize(in_ray_target - start.at),
+        distance_squared(start.at, in_ray_target),
+        max_steps,
+        sdf,
+        sdf_sampler,
+        camera_params,
+    );
+}
+
+fn raymarch_primary(
+    in_ray_origin:     vec2<f32>,
     in_ray_target:     vec2<f32>,
     max_steps:         i32,
     sdf:               texture_2d<f32>,
     sdf_sampler:       sampler,
     camera_params:     CameraParams,
     rm_jitter_contrib: f32,
+) -> RayMarchResult {
+    let start = start_at(in_ray_origin, sdf, sdf_sampler, camera_params);
+    return raymarch_primary_from(
+        start,
+        first_primary_step(start, rm_jitter_contrib, camera_params),
+        in_ray_target,
+        max_steps,
+        sdf,
+        sdf_sampler,
+        camera_params,
+    );
+}
+
+// A bounce ray from `start.at` to `in_ray_target`, marched with its first
+// step taken already (`first_bounce_step`). A ray toward a point inside an
+// occluder is blocked: that point is where the march would start back from,
+// and a march fails where its start is inside.
+fn raymarch_bounce_from(
+    start:         Lit,
+    first:         FirstStep,
+    in_ray_target: vec2<f32>,
+    max_steps:     i32,
+    sdf:           texture_2d<f32>,
+    sdf_sampler:   sampler,
+    camera_params: CameraParams,
 ) -> RayMarchResult {
     let target_uv   = world_to_sdf_uv(in_ray_target, camera_params.view_proj, camera_params.inv_sdf_scale);
     let target_dist = bilinear_sample_r(sdf, sdf_sampler, target_uv);
     if (target_dist < 0.0) {
-        return raymarch_bounce(start.at, in_ray_target, max_steps, sdf, sdf_sampler, camera_params, rm_jitter_contrib);
+        return RayMarchResult(0, 0, in_ray_target);
     }
-
-    let ray_origin    = start.at;
-    let ray_direction = fast_normalize_2d(in_ray_target - ray_origin);
-    let stop_at       = distance_squared(ray_origin, in_ray_target);
-    if stop_at <= 0.0 {
-        return RayMarchResult(1, 0, vec2<f32>(0.0));
-    }
-    if first.travel <= 0.0 {
-        return RayMarchResult(0, 0, ray_origin);
-    }
-
-    var ray_progress = first.travel;
-    var h            = ray_origin;
-    var h_prev       = h;
-    let min_sdf      = min_march_sdf(camera_params);
-
-    for (var i: i32 = 1; i < max_steps; i++) {
-
-        h_prev = h;
-        h = ray_origin + ray_progress * ray_direction;
-
-        if ray_progress * ray_progress >= stop_at {
-            return RayMarchResult(1, i, h_prev);
-        }
-
-        let uv = world_to_sdf_uv(h, camera_params.view_proj, camera_params.inv_sdf_scale);
-        if any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) {
-            return RayMarchResult(0, i, h_prev);
-        }
-
-        let scene_dist = bilinear_sample_r(sdf, sdf_sampler, uv);
-        if scene_dist <= min_sdf {
-            return RayMarchResult(0, i, h);
-        }
-
-        let ray_travel = max(abs(scene_dist), camera_params.pixel_world_size.x);
-
-        ray_progress += ray_travel * (1.0 - rm_jitter_contrib)
-                      + rm_jitter_contrib * ray_travel * hash(h);
-    }
-
-    return RayMarchResult(0, max_steps, h);
+    return march_on(
+        start,
+        first,
+        fast_normalize_2d(in_ray_target - start.at),
+        distance_squared(start.at, in_ray_target),
+        max_steps,
+        sdf,
+        sdf_sampler,
+        camera_params,
+    );
 }

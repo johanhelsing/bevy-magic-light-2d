@@ -7,7 +7,7 @@ import bevy_magic_light_2d::gi::shaders::gi_camera::{CameraParams, world_to_sdf_
 import bevy_magic_light_2d::gi::shaders::gi_attenuation::light_attenuation_r_two;
 import bevy_magic_light_2d::gi::shaders::gi_halton::hammersley2d;
 import bevy_magic_light_2d::gi::shaders::gi_math::quat_mul;
-import bevy_magic_light_2d::gi::shaders::gi_raymarch::{raymarch_bounce, raymarch_primary, lit_from, interior_fade, exit_toward};
+import bevy_magic_light_2d::gi::shaders::gi_raymarch::{raymarch_primary, lit_from, interior_fade, exit_toward};
 import package::bevy_magic_light_2d::custom_sdf::custom_sdf;
 
 @group(0) @binding(0) var<uniform> camera_params:         CameraParams;

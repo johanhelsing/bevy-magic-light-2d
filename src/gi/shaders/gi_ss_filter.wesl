@@ -1,6 +1,6 @@
 import super::gi_types::{LightPassParams, ProbeDataBuffer};
 import super::gi_camera::{CameraParams, screen_to_world, screen_to_ndc, world_to_sdf_uv, bilinear_sample_r};
-import super::gi_raymarch::{raymarch_primary_from, lit_from, first_step};
+import super::gi_raymarch::{raymarch_primary_from, lit_from, first_primary_step};
 
 @group(0) @binding(0) var<uniform> camera_params:     CameraParams;
 @group(0) @binding(1) var<uniform> cfg:               LightPassParams;
@@ -139,7 +139,7 @@ fn main(
     // sees only the probes it has line of sight to.
     let march_from = lit_from(sample_world_pose, sample_sdf, sdf_in, sdf_in_sampler, camera_params);
     // Every tap's march leaves from here: its first step is taken once.
-    let first = first_step(march_from, 0.0, 0.0, camera_params);
+    let first = first_primary_step(march_from, 0.0, camera_params);
 
     var total_w = 0.0;
     var total_q = vec3<f32>(0.0);
@@ -177,8 +177,7 @@ fn main(
                 8,
                 sdf_in,
                 sdf_in_sampler,
-                camera_params,
-                0.0).success <= 0 {
+                camera_params).success <= 0 {
                 continue;
             }
 

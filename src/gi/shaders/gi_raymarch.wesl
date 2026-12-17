@@ -419,27 +419,6 @@ fn raymarch_primary_from(
     );
 }
 
-fn raymarch_primary(
-    in_ray_origin:     vec2<f32>,
-    in_ray_target:     vec2<f32>,
-    max_steps:         i32,
-    sdf:               texture_2d<f32>,
-    sdf_sampler:       sampler,
-    camera_params:     CameraParams,
-    rm_jitter_contrib: f32,
-) -> RayMarchResult {
-    let start = start_at(in_ray_origin, sdf, sdf_sampler, camera_params);
-    return raymarch_primary_from(
-        start,
-        first_primary_step(start, rm_jitter_contrib, camera_params),
-        in_ray_target,
-        max_steps,
-        sdf,
-        sdf_sampler,
-        camera_params,
-    );
-}
-
 // A bounce ray from `start.at` to `in_ray_target`, marched with its first
 // step taken already (`first_bounce_step`). A ray toward a point inside an
 // occluder is blocked: that point is where the march would start back from,

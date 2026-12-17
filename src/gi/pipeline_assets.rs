@@ -143,7 +143,7 @@ pub fn system_extract_pipeline_assets(
             let fade = camera.map_or(1.0, |(_, ndc_from_world)| {
                 let ndc = (ndc_from_world * transform.translation().extend(1.0)).xy();
                 let edge = (ndc / COARSE_SDF_VIEW_SCALE).abs().max_element();
-                1.0 - smoothstep(COARSE_SDF_LIGHT_FADE, 1.0, edge)
+                1.0 - edge.smoothstep(COARSE_SDF_LIGHT_FADE, 1.0)
             });
             if visibility.get() && fade > 0.0 {
                 light_sources.count += 1;
@@ -363,11 +363,4 @@ fn upload_occluders(buffer: &mut GpuLightOccluderBuffer, (boxes, walked): (&[Occ
         list_reach:  b.list_reach,
     }));
     buffer.count = walked;
-}
-
-/// 0 at or below `edge0`, 1 at or above `edge1`, eased between, as WGSL's.
-fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32
-{
-    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
 }

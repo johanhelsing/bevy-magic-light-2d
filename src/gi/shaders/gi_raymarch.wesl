@@ -250,29 +250,85 @@ fn march_on(
     if first.travel <= 0.0 {
         return RayMarchResult(0, 0, start.at);
     }
+    let leg = march_leg(
+        sdf,
+        Field(camera_params, min_march_sdf(camera_params), 0.0, vec2<f32>(0.0)),
+        sdf_sampler,
+        Leg(start.at, direction, first.travel, 1, start.at),
+        first,
+        stop_at,
+        max_steps,
+    );
+    return RayMarchResult(max(leg.success, 0), leg.step, leg.pose);
+}
 
-    var ray_progress = first.travel;
-    var h            = start.at;
+// How a march reads one distance texture: the camera that maps to it, how
+// near a surface a sample blocks, how near its target a march has arrived
+// (0: only at it), and how far inside the texture's edge, in uv, it reads.
+struct Field {
+    camera_params: CameraParams,
+    blocked_at:    f32,
+    arrived_at:    f32,
+    edge:          vec2<f32>,
+}
+
+// Where a march is: its origin and direction, how far it has gone, its
+// next step's number and the last point it reached.
+struct Leg {
+    origin:    vec2<f32>,
+    direction: vec2<f32>,
+    progress:  f32,
+    step:      i32,
+    pose:      vec2<f32>,
+}
+
+// How a leg ended: success 1 at the target, 0 blocked or out of steps, -1
+// where it left the field, with `leg` where it stood then.
+struct LegResult {
+    success:  i32,
+    step:     i32,
+    pose:     vec2<f32>,
+    progress: f32,
+}
+
+// The march loop every march runs, in one distance texture: on from `leg`
+// until it has gone the root of `stop_at`, comes within `arrived_at` of
+// that, meets an occluder, leaves the texture or runs out of steps.
+fn march_leg(
+    sdf:         texture_2d<f32>,
+    field:       Field,
+    sdf_sampler: sampler,
+    leg:         Leg,
+    first:       FirstStep,
+    stop_at:     f32,
+    max_steps:   i32,
+) -> LegResult {
+    var ray_progress = leg.progress;
+    var h            = leg.pose;
     var h_prev       = h;
-    let min_sdf      = min_march_sdf(camera_params);
+    let reach        = sqrt(stop_at);
 
-    for (var i: i32 = 1; i < max_steps; i++) {
+    for (var i: i32 = leg.step; i < max_steps; i++) {
 
         h_prev = h;
-        h = start.at + ray_progress * direction;
+        h = leg.origin + ray_progress * leg.direction;
 
         if ray_progress * ray_progress >= stop_at {
-            return RayMarchResult(1, i, h_prev);
+            return LegResult(1, i, h_prev, ray_progress);
         }
 
-        let uv = world_to_sdf_uv(h, camera_params.view_proj, camera_params.inv_sdf_scale);
-        if any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) {
-            return RayMarchResult(0, i, h_prev);
+        let uv = world_to_sdf_uv(h, field.camera_params.view_proj, field.camera_params.inv_sdf_scale);
+        if any(uv < field.edge) || any(uv > 1.0 - field.edge) {
+            return LegResult(-1, i, h_prev, ray_progress);
+        }
+
+        if field.arrived_at > 0.0 && reach - ray_progress <= field.arrived_at {
+            return LegResult(1, i, h, ray_progress);
         }
 
         let scene_dist = bilinear_sample_r(sdf, sdf_sampler, uv);
-        if scene_dist <= min_sdf {
-            return RayMarchResult(0, i, h);
+        if scene_dist <= field.blocked_at {
+            return LegResult(0, i, h, ray_progress);
         }
 
         let ray_travel = max(abs(scene_dist), first.min_travel);
@@ -280,7 +336,64 @@ fn march_on(
         ray_progress += ray_travel * (1.0 - first.jitter) + first.jitter * ray_travel * hash(h);
     }
 
-    return RayMarchResult(0, max_steps, h);
+    return LegResult(0, max_steps, h, ray_progress);
+}
+
+// Whether a lamp at `in_ray_target` is in sight from `start.at`: marched in
+// the fine SDF while it lasts, then on in the coarse one, which covers more
+// of the world at a lower resolution. A wall thinner than a coarse texel
+// can sample above zero there, so a coarse sample blocks within half a
+// texel of a surface, and a march that close to its lamp has arrived: a
+// lamp a hand's width from a wall would otherwise go dark as its march
+// moved into the coarse SDF. The fine SDF hands over a texel inside its
+// edge, where a bilinear sample still reads only its own texels, not the
+// zero border past them. The extraction drops a lamp past the coarse SDF,
+// so a march leaving it fails.
+fn raymarch_light(
+    start:         Lit,
+    first:         FirstStep,
+    in_ray_target: vec2<f32>,
+    max_steps:     i32,
+    sdf:           texture_2d<f32>,
+    coarse_sdf:    texture_2d<f32>,
+    sdf_sampler:   sampler,
+    camera_params: CameraParams,
+    coarse_params: CameraParams,
+) -> RayMarchResult {
+    let stop_at = distance_squared(start.at, in_ray_target);
+    if stop_at <= 0.0 {
+        return RayMarchResult(1, 0, vec2<f32>(0.0));
+    }
+    if first.travel <= 0.0 {
+        return RayMarchResult(0, 0, start.at);
+    }
+    let direction = normalize(in_ray_target - start.at);
+    let fine_edge = 1.0 / vec2<f32>(textureDimensions(sdf));
+    let fine = march_leg(
+        sdf,
+        Field(camera_params, min_march_sdf(camera_params), 0.0, fine_edge),
+        sdf_sampler,
+        Leg(start.at, direction, first.travel, 1, start.at),
+        first,
+        stop_at,
+        max_steps,
+    );
+    if fine.success >= 0 {
+        return RayMarchResult(fine.success, fine.step, fine.pose);
+    }
+    let coarse_texel = camera_params.pixel_world_size.x * camera_params.screen_size.x
+                     * coarse_params.sdf_scale.x / f32(textureDimensions(coarse_sdf).x);
+    let coarse_min   = max(min_march_sdf(camera_params), coarse_texel * 0.5);
+    let coarse = march_leg(
+        coarse_sdf,
+        Field(coarse_params, coarse_min, coarse_min, vec2<f32>(0.0)),
+        sdf_sampler,
+        Leg(start.at, direction, fine.progress, fine.step, fine.pose),
+        first,
+        stop_at,
+        max_steps,
+    );
+    return RayMarchResult(max(coarse.success, 0), coarse.step, coarse.pose);
 }
 
 // Whether `in_ray_target` is in sight from `start.at`, marched from there

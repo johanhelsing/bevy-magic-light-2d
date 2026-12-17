@@ -3,11 +3,13 @@ use bevy::prelude::*;
 #[rustfmt::skip]
 #[derive(Reflect, Component, Clone, Copy)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-// Visibility brings the Inherited and View visibility the extraction reads,
-// and Transform the GlobalTransform: without them a light or an occluder is
-// skipped with no warning. No VisibilityClass: nothing draws a light or an
-// occluder from a view's visible entities, and a class would put every one
-// in them each frame, to be sorted, extracted and diffed for nothing.
+// Visibility brings the InheritedVisibility the extraction reads, and
+// Transform the GlobalTransform: without them a light or an occluder is
+// skipped with no warning. Not the view's frustum: a light or an occluder
+// off screen still lights or shades it (`pipeline_assets`). No
+// VisibilityClass: nothing draws a light or an occluder from a view's
+// visible entities, and a class would put every one in them each frame, to
+// be sorted, extracted and diffed for nothing.
 #[require(Visibility, Transform)]
 #[reflect(Component, Default)]
 #[cfg_attr(feature = "serde", reflect(Serialize, Deserialize))]
@@ -59,11 +61,13 @@ pub fn default_cone_half_angle() -> f32
 #[rustfmt::skip]
 #[derive(Reflect, Component, Default, Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-// Visibility brings the Inherited and View visibility the extraction reads,
-// and Transform the GlobalTransform: without them a light or an occluder is
-// skipped with no warning. No VisibilityClass: nothing draws a light or an
-// occluder from a view's visible entities, and a class would put every one
-// in them each frame, to be sorted, extracted and diffed for nothing.
+// Visibility brings the InheritedVisibility the extraction reads, and
+// Transform the GlobalTransform: without them a light or an occluder is
+// skipped with no warning. Not the view's frustum: a light or an occluder
+// off screen still lights or shades it (`pipeline_assets`). No
+// VisibilityClass: nothing draws a light or an occluder from a view's
+// visible entities, and a class would put every one in them each frame, to
+// be sorted, extracted and diffed for nothing.
 #[require(Visibility, Transform)]
 #[reflect(Component)]
 #[cfg_attr(feature = "serde", reflect(Serialize, Deserialize))]

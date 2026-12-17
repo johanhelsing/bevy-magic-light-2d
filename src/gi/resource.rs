@@ -12,6 +12,10 @@ pub struct TargetScalingParams
 {
     /// Scale factor for SDF map.
     pub sdf_scale:           f32,
+    /// Texels of the coarse SDF per window pixel. It covers
+    /// `COARSE_SDF_VIEW_SCALE` times the view, so at 0.25 one texel spans 24
+    /// window pixels.
+    pub coarse_sdf_scale:    f32,
     /// The most rows of pixels the lighting runs at: a window taller than
     /// this lights a copy of itself scaled down to it, its shape kept, and
     /// the composite stretches the light over the window. `None`, or a
@@ -30,6 +34,7 @@ impl Default for TargetScalingParams
     {
         Self {
             sdf_scale:           0.5,
+            coarse_sdf_scale:    0.25,
             lighting_max_height: None,
         }
     }
@@ -149,6 +154,8 @@ pub struct ComputedTargetSizes
     pub sdf_target_isize: IVec2,
     pub sdf_target_usize: UVec2,
 
+    pub coarse_sdf_target_usize: UVec2,
+
     pub probe_grid_size:  Vec2,
     pub probe_grid_isize: IVec2,
     pub probe_grid_usize: UVec2,
@@ -184,6 +191,11 @@ impl ComputedTargetSizes
             util::align_to_work_group_grid(sizes.sdf_target_size.ceil().as_ivec2());
         sizes.sdf_target_usize = sizes.sdf_target_isize.as_uvec2();
 
+        sizes.coarse_sdf_target_usize = util::align_to_work_group_grid(
+            (primary_size * params.coarse_sdf_scale).ceil().as_ivec2(),
+        )
+        .as_uvec2();
+
         sizes.probe_grid_isize = util::align_to_work_group_grid(
             (sizes.light_target_size / (GI_SCREEN_PROBE_SIZE as f32))
                 .ceil()
@@ -203,6 +215,8 @@ impl ComputedTargetSizes
             && self.light_target_usize.y > 0
             && self.sdf_target_usize.x > 0
             && self.sdf_target_usize.y > 0
+            && self.coarse_sdf_target_usize.x > 0
+            && self.coarse_sdf_target_usize.y > 0
             && self.probe_grid_usize.x > 0
             && self.probe_grid_usize.y > 0
     }

@@ -7,7 +7,7 @@ import bevy_magic_light_2d::gi::shaders::gi_camera::{CameraParams, world_to_sdf_
 import bevy_magic_light_2d::gi::shaders::gi_attenuation::light_attenuation_r_two;
 import bevy_magic_light_2d::gi::shaders::gi_halton::hammersley2d;
 import bevy_magic_light_2d::gi::shaders::gi_math::quat_mul;
-import bevy_magic_light_2d::gi::shaders::gi_raymarch::{raymarch_primary, lit_from, interior_fade, exit_toward};
+import bevy_magic_light_2d::gi::shaders::gi_raymarch::{raymarch_light, first_primary_step, start_at, lit_from, interior_fade, exit_toward};
 import package::bevy_magic_light_2d::custom_sdf::custom_sdf;
 
 @group(0) @binding(0) var<uniform> camera_params:         CameraParams;
@@ -18,6 +18,10 @@ import package::bevy_magic_light_2d::custom_sdf::custom_sdf;
 @group(0) @binding(5) var          sdf_in:                texture_2d<f32>;
 @group(0) @binding(6) var          sdf_in_sampler:        sampler;
 @group(0) @binding(7) var          ss_probe_out:          texture_storage_2d<rgba16float, write>;
+// The coarse SDF, over more of the world than `sdf_in`, and the camera that
+// maps to it (`sdf_scale` the coarse one).
+@group(0) @binding(8) var<uniform> coarse_camera_params:  CameraParams;
+@group(0) @binding(9) var          coarse_sdf_in:         texture_2d<f32>;
 
 
 // How front-loaded a shade's fade is: the power in `shade_ramp`. Tuned by
@@ -201,14 +205,17 @@ fn main(@builtin(global_invocation_id) invocation_id: vec3<u32>) {
             continue;
         }
 
-        let ray_result = raymarch_primary(
-            march_from,
+        let start = start_at(march_from, sdf_in, sdf_in_sampler, camera_params);
+        let ray_result = raymarch_light(
+            start,
+            first_primary_step(start, 0.3, camera_params),
             light.center,
             32,
             sdf_in,
+            coarse_sdf_in,
             sdf_in_sampler,
             camera_params,
-            0.3
+            coarse_camera_params,
         );
 
         if (ray_result.success > 0) {

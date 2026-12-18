@@ -4,7 +4,7 @@
 // root.
 import bevy_magic_light_2d::gi::shaders::gi_types::{LightPassParams, ProbeDataBuffer, SkyShadeBuffer, LightSourceBuffer};
 import bevy_magic_light_2d::gi::shaders::gi_camera::{CameraParams, world_to_sdf_uv, bilinear_sample_rgba, screen_to_world, world_to_ndc, ndc_to_screen, bilinear_sample_r, sdf_interior, sdf_through, probe_jitter_offset_world};
-import bevy_magic_light_2d::gi::shaders::gi_attenuation::light_attenuation_r_two;
+import bevy_magic_light_2d::gi::shaders::gi_attenuation::light_falloff;
 import bevy_magic_light_2d::gi::shaders::gi_halton::hammersley2d;
 import bevy_magic_light_2d::gi::shaders::gi_math::quat_mul;
 import bevy_magic_light_2d::gi::shaders::gi_raymarch::{raymarch_primary, lit_from, interior_fade, exit_toward};
@@ -140,9 +140,15 @@ fn main(@builtin(global_invocation_id) invocation_id: vec3<u32>) {
 
         let light = lights_source_buffer.data[i];
 
+        // Past its reach a lamp lights nothing: no cone, no march.
+        let to_light = probe_center_world - light.center;
+        let att      = light_falloff(length(to_light), light.reach, light.power, light.tail);
+        if (att <= 0.0) {
+            continue;
+        }
+
         // Cone (spotlight) shaping. Computed before the raymarch so a narrow
         // cone skips the expensive 32-step march for every probe outside it.
-        let to_light = probe_center_world - light.center;
         let to_probe = normalize(to_light);
         // Linear ramp from 0 at the outer rim (cone_cos) to 1 at the inner edge
         // (cone_cos_inner). The epsilon guard keeps a hard rim (the two equal)
@@ -189,13 +195,6 @@ fn main(@builtin(global_invocation_id) invocation_id: vec3<u32>) {
         // to show is not marched toward (`LightPassParams::least_light`):
         // the march is most of what a probe costs, and a far lamp's is the
         // longest.
-        let att = light_attenuation_r_two(
-            probe_center_world,
-            light.center,
-            light.falloff.x,
-            light.falloff.y,
-            light.falloff.z,
-        );
         let lit = light.color * att * light.intensity * cone * light_fade;
         if (max(abs(lit.x), max(abs(lit.y), abs(lit.z))) <= cfg.least_light) {
             continue;

@@ -73,9 +73,10 @@ fn setup(mut commands: Commands, camera_targets: Res<CameraTargets>)
             -128.,
             "left",
             OmniLightSource2D {
-                intensity: 12.9,
+                intensity: 1.94,
                 color: Color::srgb_u8(255, 0, 0),
-                falloff: Vec3::new(1.5, 10.0, 0.005),
+                reach: 1390.0,
+                half_at: 44.7,
                 ..default()
             },
         ));
@@ -85,9 +86,10 @@ fn setup(mut commands: Commands, camera_targets: Res<CameraTargets>)
             -128.,
             "right",
             OmniLightSource2D {
-                intensity: 12.9,
+                intensity: 1.94,
                 color: Color::srgb_u8(0, 0, 255),
-                falloff: Vec3::new(1.5, 10.0, 0.005),
+                reach: 1390.0,
+                half_at: 44.7,
                 ..default()
             },
         ));
@@ -97,9 +99,10 @@ fn setup(mut commands: Commands, camera_targets: Res<CameraTargets>)
             128.,
             "rop",
             OmniLightSource2D {
-                intensity: 12.9,
+                intensity: 1.94,
                 color: Color::srgb_u8(0, 255, 0),
-                falloff: Vec3::new(1.5, 10.0, 0.005),
+                reach: 1390.0,
+                half_at: 44.7,
                 ..default()
             },
         ));

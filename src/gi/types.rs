@@ -12,11 +12,20 @@ use bevy::prelude::*;
 #[reflect(Component, Default)]
 #[cfg_attr(feature = "serde", reflect(Serialize, Deserialize))]
 pub struct OmniLightSource2D {
-    /// Linear light at the source: 1.0 shows a sprite as drawn, 2.0 twice as
+    /// Linear light at the lamp: 1.0 shows a sprite as drawn, 2.0 twice as
     /// bright. Past 1.0 a white sprite clips to white.
     pub intensity:          f32,
     pub color:              Color,
-    pub falloff:            Vec3,
+    /// The distance, in world units, at which the light is gone. Nothing
+    /// past it is lit and no probe past it marches toward the lamp, so a
+    /// short reach is also a cheap light.
+    pub reach:              f32,
+    /// The distance at which the light is at half its `intensity`: the
+    /// shape of the light between the lamp and its `reach`. Near the lamp
+    /// it is a hot center with a long tail, near the middle a soft pool,
+    /// near the reach a flat pool with a hard edge ([`LightShape`] names
+    /// the three). Held between 0.5% and 98% of the reach.
+    pub half_at:            f32,
     pub jitter_intensity:   f32,
     pub jitter_translation: f32,
     /// Cone (spotlight) shaping. The light only illuminates within a cone of
@@ -164,6 +173,97 @@ impl OccluderPart
     }
 }
 
+/// The named shapes of a light between its lamp and its reach: where
+/// [`OmniLightSource2D::half_at`] lies, as a share of the reach.
+#[derive(Reflect, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LightShape
+{
+    /// Half at 45% of the reach: bright in the middle, fading evenly to
+    /// nothing. A room's lamp.
+    SoftPool,
+    /// Half at 80% of the reach: nearly even inside, then a quick edge. A
+    /// screen's glow on what stands at it, a spot on a floor.
+    HardPool,
+    /// Half at 10% of the reach: a hot center and a long, faint tail. A
+    /// searchlight, a spark.
+    LongThrow,
+}
+
+impl LightShape
+{
+    /// Where the light is at half, as a share of its reach.
+    pub const fn half_share(self) -> f32
+    {
+        match self {
+            Self::SoftPool => 0.45,
+            Self::HardPool => 0.8,
+            Self::LongThrow => 0.1,
+        }
+    }
+}
+
+/// The least and the greatest share of its reach a light's half may lie at.
+const HALF_SHARE: (f32, f32) = (0.005, 0.98);
+
+/// The half share at which the two halves of the curve meet: where the
+/// plain rim `(1 - x²)²` is itself at half.
+const PLAIN_HALF: f32 = 0.541_196_1;
+
+impl OmniLightSource2D
+{
+    /// This light with `reach` and the named `shape`.
+    pub fn shaped(self, reach: f32, shape: LightShape) -> Self
+    {
+        Self {
+            reach,
+            half_at: shape.half_share() * reach,
+            ..self
+        }
+    }
+
+    /// The two numbers of the light's curve, as the probe shader takes
+    /// them (`light_falloff` in `gi_attenuation.wesl`): the share of its
+    /// brightness a light keeps at `x` of its reach is
+    /// `(1 - x^power)² / (1 + tail * x²)`.
+    ///
+    /// The rim `(1 - x^power)²` brings every light to nothing at its reach
+    /// with no edge. With the half nearer the lamp than the plain rim puts
+    /// it, the power stays 2 and the tail pulls the middle down: an
+    /// inverse-square light, cut off. With the half farther out, there is
+    /// no tail and a higher power flattens the pool and steepens its edge.
+    pub fn curve(&self) -> (f32, f32)
+    {
+        let share = if self.reach > 0.0 {
+            (self.half_at / self.reach).clamp(HALF_SHARE.0, HALF_SHARE.1)
+        } else {
+            PLAIN_HALF
+        };
+        if share <= PLAIN_HALF {
+            let rim = (1.0 - share * share).powi(2);
+            (2.0, ((2.0 * rim - 1.0) / (share * share)).max(0.0))
+        } else {
+            (
+                (1.0 - core::f32::consts::FRAC_1_SQRT_2).ln() / share.ln(),
+                0.0,
+            )
+        }
+    }
+
+    /// How bright the light is `distance` from the lamp, unshadowed and
+    /// inside its cone: what the probe shader computes, for a test, a
+    /// drawing of the curve, or a judgment made without the game running.
+    pub fn brightness_at(&self, distance: f32) -> f32
+    {
+        if self.reach <= 0.0 || distance >= self.reach {
+            return 0.0;
+        }
+        let (power, tail) = self.curve();
+        let x = (distance / self.reach).max(0.0);
+        let rim = 1.0 - x.powf(power);
+        self.intensity * rim * rim / (1.0 + tail * x * x)
+    }
+}
+
 impl Default for OmniLightSource2D
 {
     fn default() -> Self
@@ -171,7 +271,10 @@ impl Default for OmniLightSource2D
         Self {
             intensity:          0.0,
             color:              Color::default(),
-            falloff:            Vec3::ZERO,
+            // A soft pool: a light given only a brightness and a color
+            // shows.
+            reach:              4.0,
+            half_at:            LightShape::SoftPool.half_share() * 4.0,
             jitter_intensity:   0.0,
             jitter_translation: 0.0,
             // Full-circle cone: an unconfigured light is a plain omni point
@@ -275,4 +378,89 @@ pub struct SkylightLight2D {
     /// Linear light everywhere the sky reaches, in the unit of
     /// [`OmniLightSource2D::intensity`].
     pub intensity: f32,
+}
+
+#[cfg(test)]
+mod tests
+{
+    use super::*;
+
+    fn light(reach: f32, half_at: f32) -> OmniLightSource2D
+    {
+        OmniLightSource2D {
+            intensity: 2.0,
+            reach,
+            half_at,
+            ..default()
+        }
+    }
+
+    /// At the lamp a light is its intensity, at `half_at` half of it, and at
+    /// its reach nothing: for a hot center, a soft pool and a hard edge.
+    #[test]
+    fn a_light_is_whole_at_the_lamp_half_at_its_half_and_gone_at_its_reach()
+    {
+        for share in [0.005, 0.02, 0.1, 0.3, 0.45, 0.54, 0.55, 0.8, 0.98] {
+            let light = light(8.0, share * 8.0);
+            assert!(
+                (light.brightness_at(0.0) - 2.0).abs() < 1e-5,
+                "{share}: at the lamp"
+            );
+            let half = light.brightness_at(light.half_at);
+            assert!((half - 1.0).abs() < 1e-3, "{share}: {half} at its half");
+            assert_eq!(light.brightness_at(8.0), 0.0, "{share}: at its reach");
+            assert_eq!(light.brightness_at(9.0), 0.0, "{share}: past its reach");
+        }
+    }
+
+    /// Farther from the lamp is never brighter.
+    #[test]
+    fn a_light_only_fades_with_distance()
+    {
+        for share in [0.005, 0.1, 0.45, 0.8, 0.98] {
+            let light = light(5.0, share * 5.0);
+            let mut last = f32::INFINITY;
+            for step in 0..=500 {
+                let now = light.brightness_at(step as f32 * 0.01);
+                assert!(now <= last + 1e-6, "{share}: brighter at step {step}");
+                last = now;
+            }
+        }
+    }
+
+    /// The two halves of the curve meet: a half just under and just over
+    /// the plain rim's give the same light.
+    #[test]
+    fn the_curve_has_no_step_where_its_halves_meet()
+    {
+        let under = light(1.0, PLAIN_HALF - 1e-4);
+        let over = light(1.0, PLAIN_HALF + 1e-4);
+        for step in 0..=100 {
+            let d = step as f32 * 0.01;
+            assert!(
+                (under.brightness_at(d) - over.brightness_at(d)).abs() < 2e-3,
+                "at {d}"
+            );
+        }
+    }
+
+    /// A half outside the reach, or a reach of nothing, is held to a curve
+    /// with no NaN in it.
+    #[test]
+    fn a_half_out_of_range_is_held_inside_the_reach()
+    {
+        for (reach, half_at) in [(4.0, 0.0), (4.0, 9.0), (4.0, -1.0), (0.0, 1.0)] {
+            let light = light(reach, half_at);
+            let (power, tail) = light.curve();
+            assert!(power.is_finite() && power > 0.0 && tail.is_finite() && tail >= 0.0);
+            assert!(light.brightness_at(reach * 0.5).is_finite());
+        }
+    }
+
+    #[test]
+    fn a_named_shape_puts_the_half_at_its_share_of_the_reach()
+    {
+        let lamp = OmniLightSource2D::default().shaped(10.0, LightShape::HardPool);
+        assert_eq!((lamp.reach, lamp.half_at), (10.0, 8.0));
+    }
 }

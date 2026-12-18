@@ -623,8 +623,9 @@ fn setup(
         };
 
         let base = OmniLightSource2D {
-            falloff: Vec3::new(50.0, 20.0, 0.05),
-            intensity: 129.0,
+            reach: 1000.0,
+            half_at: 20.0,
+            intensity: 322.0,
             ..default()
         };
         lights.push(spawn_light(
@@ -738,8 +739,9 @@ fn setup(
             -1163.2,
             "outdoor_light_9",
             OmniLightSource2D {
-                intensity: 15.5,
-                falloff: Vec3::new(50.0, 40.0, 0.03),
+                intensity: 19.4,
+                reach: 1830.0,
+                half_at: 36.5,
                 color: Color::srgb_u8(0, 206, 94),
                 jitter_intensity: 9.04,
                 jitter_translation: 3.0,
@@ -753,8 +755,9 @@ fn setup(
             -1210.0,
             "outdoor_light_10",
             OmniLightSource2D {
-                intensity: 15.5,
-                falloff: Vec3::new(50.0, 40.0, 0.03),
+                intensity: 19.4,
+                reach: 1830.0,
+                half_at: 36.5,
                 color: Color::srgb_u8(0, 206, 94),
                 jitter_intensity: 9.04,
                 jitter_translation: 3.0,
@@ -811,9 +814,10 @@ fn setup(
         ))
         .insert(Name::new("cursor_light"))
         .insert(OmniLightSource2D {
-            intensity: 129.0,
+            intensity: 322.0,
             color: Color::srgb_u8(254, 100, 34),
-            falloff: Vec3::new(50.0, 20.0, 0.05),
+            reach: 1000.0,
+            half_at: 20.0,
             ..default()
         })
         .insert(RenderLayers::from_layers(ALL_LAYERS))

@@ -1,38 +1,14 @@
-fn distance_squared_two(a: vec2<f32>, b: vec2<f32>) -> f32 {
-    let c = a - b;
-    return dot(c, c);
-}
-
-fn light_attenuation_r_two(
-    sample_pose: vec2<f32>,
-    light_pose:  vec2<f32>,
-    a: f32, // 100.-
-    b: f32, // 30.0
-    c: f32, // 0.1
-) -> f32 {
-    let d = distance_squared_two(light_pose, sample_pose);
-    let att = a / (b + c * d);
-    return clamp(att, 0.0, 1000.0);
-}
-
-fn light_attenuation_r(
-    sample_pose: vec2<f32>,
-    light_pose:  vec2<f32>,
-    a: f32, // 100.
-    b: f32, // 10.0
-    c: f32, // 0.0001
-) -> f32 {
-    let d = distance(light_pose, sample_pose);
-    let att       = a / (b + c * d);
-    return clamp(att, 0.0, 1000.0);
-}
-
-fn light_attenuation_at_dist_r(
-    d: f32,
-    a: f32, // 100.
-    b: f32, // 10.0
-    c: f32, // 0.0001
-) -> f32 {
-    let att       = a / (b + c * d);
-    return clamp(att, 0.0, 1000.0);
+// The share of its brightness a light keeps `d` from the lamp: all of it at
+// the lamp, none at its reach or past it. The rim `(1 - x^power)²` brings
+// it to nothing with no edge; the tail pulls the middle down, into a hot
+// center and a long faint tail. The two numbers come from where the light
+// is at half (`OmniLightSource2D::curve`, which is this function on the
+// CPU).
+fn light_falloff(d: f32, reach: f32, power: f32, tail: f32) -> f32 {
+    if (d >= reach) {
+        return 0.0;
+    }
+    let x   = d / reach;
+    let rim = 1.0 - pow(x, power);
+    return rim * rim / (1.0 + tail * x * x);
 }

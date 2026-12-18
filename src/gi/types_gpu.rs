@@ -10,7 +10,13 @@ pub struct GpuOmniLightSource {
     pub center:         Vec2,
     pub intensity:      f32,
     pub color:          Vec3,
-    pub falloff:        Vec3,
+    /// The distance at which the light is gone.
+    pub reach:          f32,
+    /// The light's curve ([`OmniLightSource2D::curve`]): the share of its
+    /// brightness kept at `x` of the reach is
+    /// `(1 - x^power)² / (1 + tail * x²)`.
+    pub power:          f32,
+    pub tail:           f32,
     /// Normalized cone axis (spotlight direction).
     pub cone_dir:       Vec2,
     /// Cosine of the cone half-angle (outer rim). `cos(PI) = -1` for a full
@@ -32,11 +38,14 @@ impl GpuOmniLightSource
         let cone_dir = light.cone_direction.try_normalize().unwrap_or(Vec2::X);
         let half_angle = light.cone_half_angle.clamp(0.0, core::f32::consts::PI);
         let inner = (half_angle - light.cone_softness.max(0.0)).max(0.0);
+        let (power, tail) = light.curve();
         Self {
             center,
             intensity: light.intensity,
             color: color.to_vec3(),
-            falloff: light.falloff,
+            reach: light.reach.max(0.0),
+            power,
+            tail,
             cone_dir,
             // Larger angle → smaller cosine, so the outer rim has the smaller
             // value and cone_cos_inner >= cone_cos.

@@ -91,9 +91,10 @@ fn setup(mut commands: Commands, camera_targets: Res<CameraTargets>)
         .spawn((
             Name::new("left"),
             OmniLightSource2D {
-                intensity: 129.0,
+                intensity: 19.4,
                 color: Color::srgb(1.0, 1.0, 0.0),
-                falloff: Vec3::new(1.5, 10.0, 0.01),
+                reach: 1580.0,
+                half_at: 31.6,
                 ..default()
             },
             Visibility::default(),
@@ -105,9 +106,10 @@ fn setup(mut commands: Commands, camera_targets: Res<CameraTargets>)
         .spawn((
             Name::new("right"),
             OmniLightSource2D {
-                intensity: 129.0,
+                intensity: 19.4,
                 color: Color::srgb(0.0, 1.0, 1.0),
-                falloff: Vec3::new(1.5, 10.0, 0.01),
+                reach: 1580.0,
+                half_at: 31.6,
                 ..default()
             },
             Visibility::default(),

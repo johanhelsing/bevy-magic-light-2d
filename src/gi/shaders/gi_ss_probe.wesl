@@ -142,7 +142,8 @@ fn main(@builtin(global_invocation_id) invocation_id: vec3<u32>) {
 
         // Past its reach a lamp lights nothing: no cone, no march.
         let to_light = probe_center_world - light.center;
-        let att      = light_falloff(length(to_light), light.reach, light.power, light.tail);
+        let dist     = length(to_light);
+        let att      = light_falloff(dist, light.reach, light.power, light.tail);
         if (att <= 0.0) {
             continue;
         }
@@ -169,7 +170,7 @@ fn main(@builtin(global_invocation_id) invocation_id: vec3<u32>) {
         // large angle and the cone gradient aliases worst. Radius is in world
         // units (fixed physical size, independent of zoom). cone_near_fade = 0
         // leaves the light unchanged (full circle / omni unaffected).
-        cone *= smoothstep(0.0, max(light.cone_near_fade, 1e-6), length(to_light));
+        cone *= smoothstep(0.0, max(light.cone_near_fade, 1e-6), dist);
 
         if (cone <= 0.0) {
             continue;

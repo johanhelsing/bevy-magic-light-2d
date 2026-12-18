@@ -8,7 +8,14 @@ fn light_falloff(d: f32, reach: f32, power: f32, tail: f32) -> f32 {
     if (d >= reach) {
         return 0.0;
     }
-    let x   = d / reach;
-    let rim = 1.0 - pow(x, power);
-    return rim * rim / (1.0 + tail * x * x);
+    let x  = d / reach;
+    let x2 = x * x;
+    // A power of 2 is every light with a tail, which is most of them: no
+    // `pow` for those.
+    var edge = x2;
+    if (power != 2.0) {
+        edge = pow(x, power);
+    }
+    let rim = 1.0 - edge;
+    return rim * rim / (1.0 + tail * x2);
 }

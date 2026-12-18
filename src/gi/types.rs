@@ -202,15 +202,17 @@ impl LightShape
     }
 }
 
-/// The least and the greatest share of its reach a light's half may lie at.
-const HALF_SHARE: (f32, f32) = (0.005, 0.98);
-
 /// The half share at which the two halves of the curve meet: where the
 /// plain rim `(1 - x²)²` is itself at half.
 const PLAIN_HALF: f32 = 0.541_196_1;
 
 impl OmniLightSource2D
 {
+    /// The least and the greatest share of its reach a light's half may lie
+    /// at: the range of the curve. A half outside it is read as the nearer
+    /// end.
+    pub const HALF_SHARE: (f32, f32) = (0.005, 0.98);
+
     /// This light with `reach` and the named `shape`.
     pub fn shaped(self, reach: f32, shape: LightShape) -> Self
     {
@@ -234,7 +236,7 @@ impl OmniLightSource2D
     pub fn curve(&self) -> (f32, f32)
     {
         let share = if self.reach > 0.0 {
-            (self.half_at / self.reach).clamp(HALF_SHARE.0, HALF_SHARE.1)
+            (self.half_at / self.reach).clamp(Self::HALF_SHARE.0, Self::HALF_SHARE.1)
         } else {
             PLAIN_HALF
         };

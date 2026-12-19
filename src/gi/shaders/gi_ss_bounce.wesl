@@ -95,7 +95,13 @@ fn main(@builtin(global_invocation_id) invocation_id: vec3<u32>) {
             var base_angle  = angle_bias + golden_angle * f32(ray_i);
                 base_angle += radians(360.0) * hh;
 
-            var sample_world = lit_at + vec2<f32>(r) * fast_normalize_2d(vec2<f32>(
+            // Each ray of a ring has a distance of its own, from half the
+            // ring's to half again as far, and the frame shifts them all: a
+            // ring whose rays all go one distance shows a small bright
+            // thing, a lamp's core, only to the places just that far from
+            // it, as a ring of light around it.
+            let spread = 0.5 + (f32(ray_i) + radical_inverse_vdc(frame_index)) / f32(rays_per_sample);
+            var sample_world = lit_at + vec2<f32>(r * spread) * fast_normalize_2d(vec2<f32>(
                 cos(base_angle),
                 sin(base_angle),
             ));

@@ -9,6 +9,7 @@ pub use crate::gi::render_layer::{
 };
 pub use crate::gi::resource::{BevyMagicLight2DSettings, LightPassParams};
 pub use crate::gi::types::{
+    LightDimmer,
     LightOccluder2D,
     LightShape,
     OccluderPart,

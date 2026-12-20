@@ -213,6 +213,22 @@ impl LightShape
     }
 }
 
+/// How much of its tuned `intensity` an [`OmniLightSource2D`] on the same
+/// entity gives now, from 0 (dark) to 1 (as tuned): a dimmer a game turns
+/// each frame, a lamp dipping, with what is tuned left alone. A light without
+/// one gives all of it. Not serialized: what turns it sets it again.
+#[derive(Reflect, Component, Clone, Copy, Debug, PartialEq)]
+#[reflect(Component, Default)]
+pub struct LightDimmer(pub f32);
+
+impl Default for LightDimmer
+{
+    fn default() -> Self
+    {
+        Self(1.0)
+    }
+}
+
 /// The half share at which the two halves of the curve meet: where the
 /// plain rim `(1 - x²)²` is itself at half.
 const PLAIN_HALF: f32 = 0.541_196_1;

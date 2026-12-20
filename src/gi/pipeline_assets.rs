@@ -14,6 +14,7 @@ use crate::gi::occluder_merge::{OccluderBox, RowMerger};
 use crate::gi::outline_lists::OutlineLists;
 use crate::gi::resource::ComputedTargetSizes;
 use crate::gi::types::{
+    LightDimmer,
     LightOccluder2D,
     OmniLightSource2D,
     SkyShade2D,
@@ -106,7 +107,7 @@ pub fn system_extract_pipeline_assets(
     res_target_sizes:           Extract<Res<ComputedTargetSizes>>,
     res_custom_sdfs:            Extract<Res<CustomSdfs>>,
 
-    query_lights:               Extract<Query<(&GlobalTransform, &OmniLightSource2D, &InheritedVisibility, &ViewVisibility)>>,
+    query_lights:               Extract<Query<(&GlobalTransform, &OmniLightSource2D, Option<&LightDimmer>, &InheritedVisibility, &ViewVisibility)>>,
     query_occluders:            Extract<Query<(&LightOccluder2D, &GlobalTransform, &InheritedVisibility, &ViewVisibility)>>,
     query_camera:               Extract<Query<(&Camera, &GlobalTransform), With<FloorCamera>>>,
     query_shades:               Extract<Query<(&GlobalTransform, &SkyShade2D, Option<&SkyShadeGrid2D>, &InheritedVisibility)>>,
@@ -127,13 +128,15 @@ pub fn system_extract_pipeline_assets(
         let mut rng = rand::rng();
         light_sources.count = 0;
         light_sources.data.clear();
-        for (transform, light_source, hviz, vviz) in query_lights.iter() {
-            if hviz.get() && vviz.get() {
+        for (transform, light_source, dimmer, hviz, vviz) in query_lights.iter() {
+            let dimmed = dimmer.map_or(1.0, |dimmer| dimmer.0.max(0.0));
+            if hviz.get() && vviz.get() && dimmed > 0.0 {
                 light_sources.count += 1;
                 light_sources.data.push(GpuOmniLightSource::new(
                     OmniLightSource2D {
-                        intensity: light_source.intensity
-                            + rng.random_range(-1.0..1.0) * light_source.jitter_intensity,
+                        intensity: dimmed
+                            * (light_source.intensity
+                                + rng.random_range(-1.0..1.0) * light_source.jitter_intensity),
                         ..*light_source
                     },
                     Vec2::new(

@@ -83,6 +83,15 @@ struct SkyShade {
     params_b: vec4<f32>,
     strength: f32,
     fade:     f32,
+    grid_size: vec2<u32>,
+    grid_at:   u32,
+}
+
+// How far the sky has come to each corner of every shade's grid, one
+// shade's after another's (`SkyShadeGrid2D`).
+struct SkyGridBuffer {
+    count: u32,
+    data:  array<f32>,
 }
 
 struct SkyShadeBuffer {

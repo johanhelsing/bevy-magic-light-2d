@@ -197,6 +197,11 @@ pub struct GpuSkyShade {
     pub params_b: Vec4,
     pub strength: f32,
     pub fade:     f32,
+    /// How many cells its grid has each way (`SkyShadeGrid2D`); none when
+    /// it has no grid.
+    pub grid_size: UVec2,
+    /// Where its grid's corners start in the grid buffer.
+    pub grid_at:   u32,
 }
 
 #[rustfmt::skip]
@@ -205,4 +210,15 @@ pub struct GpuSkyShadeBuffer {
     pub count: u32,
     #[shader(size(runtime))]
     pub data: Vec<GpuSkyShade>,
+}
+
+/// How far the sky has come to each corner of every shade's grid, one
+/// shade's after another's (`SkyShadeGrid2D::walked`), none farther than
+/// its shade's fade.
+#[rustfmt::skip]
+#[derive(Clone, ShaderType, Default)]
+pub struct GpuSkyGridBuffer {
+    pub count: u32,
+    #[shader(size(runtime))]
+    pub data: Vec<f32>,
 }

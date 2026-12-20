@@ -2,7 +2,7 @@
 // import the custom shape module (`gi/custom_sdf.rs`) for a sky shade's
 // shape: its imports name the crate in full, and `package::` is the asset
 // root.
-import bevy_magic_light_2d::gi::shaders::gi_types::{LightPassParams, ProbeDataBuffer, SkyShadeBuffer, LightSourceBuffer};
+import bevy_magic_light_2d::gi::shaders::gi_types::{LightPassParams, ProbeDataBuffer, SkyShade, SkyShadeBuffer, SkyGridBuffer, LightSourceBuffer};
 import bevy_magic_light_2d::gi::shaders::gi_camera::{CameraParams, world_to_sdf_uv, bilinear_sample_rgba, screen_to_world, world_to_ndc, ndc_to_screen, bilinear_sample_r, sdf_interior, sdf_through, probe_jitter_offset_world};
 import bevy_magic_light_2d::gi::shaders::gi_attenuation::light_falloff;
 import bevy_magic_light_2d::gi::shaders::gi_halton::hammersley2d;
@@ -18,6 +18,7 @@ import package::bevy_magic_light_2d::custom_sdf::custom_sdf;
 @group(0) @binding(5) var          sdf_in:                texture_2d<f32>;
 @group(0) @binding(6) var          sdf_in_sampler:        sampler;
 @group(0) @binding(7) var          ss_probe_out:          texture_storage_2d<rgba16float, write>;
+@group(0) @binding(8) var<storage> sky_grid_buffer:       SkyGridBuffer;
 
 
 // How front-loaded a shade's fade is: the power in `shade_ramp`. Tuned by
@@ -36,14 +37,48 @@ fn shade_ramp(depth: f32, fade: f32) -> f32 {
     return 1.0 - pow(1.0 - t, SHADE_BEND);
 }
 
+// The share of the sky a shade with a grid leaves at corner `at` of it
+// (`grid_size + 1` corners each way, in rows from the bottom left): by how
+// far the sky has come to reach the corner, through the ramp a shade takes
+// its strength by.
+fn grid_corner(shade: SkyShade, at: vec2<u32>) -> f32 {
+    let walked = sky_grid_buffer.data[shade.grid_at + at.y * (shade.grid_size.x + 1u) + at.x];
+    if (walked <= 0.0) {
+        return 1.0;
+    }
+    return 1.0 - shade.strength * shade_ramp(walked, shade.fade);
+}
+
+// The share of the sky a shade with a grid leaves at `local`, inside its
+// box (`SkyShadeGrid2D`): between the shares at the four corners of the
+// cell it is in. The corners' shares are blended, not their distances: a
+// wall's cell, whole sky on one face and none on the other, then goes
+// evenly from lit to dark across its thickness, where the ramp over a
+// blended distance would leave it dark but for a rim.
+fn grid_share(shade: SkyShade, local: vec2<f32>) -> f32 {
+    let size = vec2<f32>(shade.grid_size);
+    let at   = clamp((local + shade.h_extent) / (2.0 * shade.h_extent) * size, vec2<f32>(0.0), size);
+    let cell = min(vec2<u32>(floor(at)), shade.grid_size - vec2<u32>(1u));
+    let t    = at - vec2<f32>(cell);
+    let low  = mix(grid_corner(shade, cell), grid_corner(shade, cell + vec2<u32>(1u, 0u)), t.x);
+    let high = mix(grid_corner(shade, cell + vec2<u32>(0u, 1u)), grid_corner(shade, cell + vec2<u32>(1u, 1u)), t.x);
+    return mix(low, high, t.y);
+}
+
 // The share of the skylight that reaches `p`: each shade takes its strength
-// deep inside, fading in from its outline over its fade, and the strongest
-// counts (`SkyShade2D`).
+// deep inside, fading in from its outline over its fade, or from where its
+// grid says the sky is whole, and the strongest counts (`SkyShade2D`).
 fn sky_share(p: vec2<f32>) -> f32 {
     var share = 1.0;
     for (var i = 0u; i < sky_shades_buffer.count; i++) {
         let shade = sky_shades_buffer.data[i];
         let local = quat_mul(shade.rotation, vec3<f32>(p - shade.center, 0.0)).xy;
+        if (shade.grid_size.x != 0u) {
+            if (all(abs(local) < shade.h_extent)) {
+                share = min(share, grid_share(shade, local));
+            }
+            continue;
+        }
         var d: f32;
         if (shade.kind != 0u) {
             // The shape lies inside its disc; outside it nothing is shaded,

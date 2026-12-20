@@ -13,7 +13,13 @@ use crate::gi::custom_sdf::CustomSdfs;
 use crate::gi::occluder_merge::{OccluderBox, RowMerger};
 use crate::gi::outline_lists::OutlineLists;
 use crate::gi::resource::ComputedTargetSizes;
-use crate::gi::types::{LightOccluder2D, OmniLightSource2D, SkyShade2D, SkylightLight2D};
+use crate::gi::types::{
+    LightOccluder2D,
+    OmniLightSource2D,
+    SkyShade2D,
+    SkyShadeGrid2D,
+    SkylightLight2D,
+};
 use crate::gi::types_gpu::{
     GpuCameraParams,
     GpuLightOccluder2D,
@@ -22,6 +28,7 @@ use crate::gi::types_gpu::{
     GpuLightSourceBuffer,
     GpuOmniLightSource,
     GpuProbeDataBuffer,
+    GpuSkyGridBuffer,
     GpuSkyShade,
     GpuSkyShadeBuffer,
 };
@@ -65,6 +72,7 @@ pub struct LightPassPipelineAssets {
     pub light_occluders:   StorageBuffer<GpuLightOccluderBuffer>,
     pub probes:            StorageBuffer<GpuProbeDataBuffer>,
     pub sky_shades:        StorageBuffer<GpuSkyShadeBuffer>,
+    pub sky_grids:         StorageBuffer<GpuSkyGridBuffer>,
 }
 
 impl LightPassPipelineAssets
@@ -77,6 +85,7 @@ impl LightPassPipelineAssets
         self.light_pass_params.write_buffer(device, queue);
         self.probes.write_buffer(device, queue);
         self.sky_shades.write_buffer(device, queue);
+        self.sky_grids.write_buffer(device, queue);
     }
 }
 
@@ -100,7 +109,7 @@ pub fn system_extract_pipeline_assets(
     query_lights:               Extract<Query<(&GlobalTransform, &OmniLightSource2D, &InheritedVisibility, &ViewVisibility)>>,
     query_occluders:            Extract<Query<(&LightOccluder2D, &GlobalTransform, &InheritedVisibility, &ViewVisibility)>>,
     query_camera:               Extract<Query<(&Camera, &GlobalTransform), With<FloorCamera>>>,
-    query_shades:               Extract<Query<(&GlobalTransform, &SkyShade2D, &InheritedVisibility)>>,
+    query_shades:               Extract<Query<(&GlobalTransform, &SkyShade2D, Option<&SkyShadeGrid2D>, &InheritedVisibility)>>,
     query_skylight_light:       Extract<Query<&SkylightLight2D>>,
 
     mut gpu_target_sizes:       ResMut<ComputedTargetSizes>,
@@ -215,14 +224,30 @@ pub fn system_extract_pipeline_assets(
     }
 
     {
-        // Every shade, wherever it is: a probe on screen can be inside one
-        // whose center is far off it. A shape whose shader is not in the
-        // module yet shades nothing until it is.
-        let sky_shades = gpu_pipeline_assets.sky_shades.get_mut();
+        // Every shade whose box reaches the area the light covers: one
+        // whose center is far off it may still reach in, and one that does
+        // not shades no probe. A shape whose shader is not in the module
+        // yet shades nothing until it is.
+        // A shade with a grid hands its corners to the grid buffer and says
+        // where they start, none farther than its fade, past which a
+        // distance says nothing more; one whose grid is not whole shades
+        // nothing.
+        let assets = &mut *gpu_pipeline_assets;
+        let sky_shades = assets.sky_shades.get_mut();
+        let sky_grids = assets.sky_grids.get_mut();
         sky_shades.data.clear();
+        sky_grids.data.clear();
         if res_light_settings.shade_sky {
-            for (transform, shade, hviz) in query_shades.iter() {
+            for (transform, shade, grid, hviz) in query_shades.iter() {
                 if !hviz.get() || shade.strength <= 0.0 {
+                    continue;
+                }
+                let center = transform.translation().xy();
+                let reach = match shade.sdf {
+                    Some(_) => shade.h_size.x,
+                    None => shade.h_size.length(),
+                };
+                if sdf_area.is_some_and(|area| !area.inflate(reach).contains(center)) {
                     continue;
                 }
                 let kind = match &shade.sdf {
@@ -232,8 +257,18 @@ pub fn system_extract_pipeline_assets(
                         None => continue,
                     },
                 };
+                let (grid_size, grid_at) = match grid {
+                    Some(grid) if grid.is_whole() => {
+                        let at = sky_grids.data.len() as u32;
+                        let most = if shade.fade > 0.0 { shade.fade } else { 1.0 };
+                        sky_grids.data.extend(grid.walked.iter().map(|walked| walked.clamp(0.0, most)));
+                        (grid.size, at)
+                    }
+                    Some(_) => continue,
+                    None => (UVec2::ZERO, 0),
+                };
                 sky_shades.data.push(GpuSkyShade {
-                    center:   transform.translation().xy(),
+                    center,
                     rotation: transform.rotation().inverse().into(),
                     h_extent: shade.h_size,
                     radius:   shade.radius,
@@ -242,10 +277,13 @@ pub fn system_extract_pipeline_assets(
                     params_b: Vec4::from_slice(&shade.params[4..]),
                     strength: shade.strength.min(1.0),
                     fade:     shade.fade.max(0.0),
+                    grid_size,
+                    grid_at,
                 });
             }
         }
         sky_shades.count = sky_shades.data.len() as u32;
+        sky_grids.count = sky_grids.data.len() as u32;
     }
 
     {

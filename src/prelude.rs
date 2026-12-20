@@ -14,6 +14,7 @@ pub use crate::gi::types::{
     OccluderPart,
     OmniLightSource2D,
     SkyShade2D,
+    SkyShadeGrid2D,
     SkylightLight2D,
 };
 pub use crate::gi::BevyMagicLight2DPlugin;

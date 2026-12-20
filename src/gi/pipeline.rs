@@ -16,6 +16,7 @@ use crate::gi::types_gpu::{
     GpuLightPassParams,
     GpuLightSourceBuffer,
     GpuProbeDataBuffer,
+    GpuSkyGridBuffer,
     GpuSkyShadeBuffer,
 };
 
@@ -206,6 +207,7 @@ pub fn system_queue_bind_groups(
     let gi_state_binding = gi_compute_assets.light_pass_params.binding();
     let probes_binding = gi_compute_assets.probes.binding();
     let sky_shades_binding = gi_compute_assets.sky_shades.binding();
+    let sky_grids_binding = gi_compute_assets.sky_grids.binding();
 
     if light_sources_binding.is_none()
         || light_occluders_binding.is_none()
@@ -213,6 +215,7 @@ pub fn system_queue_bind_groups(
         || gi_state_binding.is_none()
         || probes_binding.is_none()
         || sky_shades_binding.is_none()
+        || sky_grids_binding.is_none()
     {
         // Expected on the first frame before extract/prepare have run
         return;
@@ -225,6 +228,7 @@ pub fn system_queue_bind_groups(
         Some(gi_state),
         Some(probes),
         Some(sky_shades),
+        Some(sky_grids),
     ) = (
         light_sources_binding,
         light_occluders_binding,
@@ -232,6 +236,7 @@ pub fn system_queue_bind_groups(
         gi_state_binding,
         probes_binding,
         sky_shades_binding,
+        sky_grids_binding,
     ) {
         let targets = targets_wrapper
             .targets
@@ -323,6 +328,10 @@ pub fn system_queue_bind_groups(
                 BindGroupEntry {
                     binding:  7,
                     resource: BindingResource::TextureView(&ss_probe_image.texture_view),
+                },
+                BindGroupEntry {
+                    binding:  8,
+                    resource: sky_grids.clone(),
                 },
             ],
         );
@@ -565,6 +574,17 @@ impl FromWorld for LightPassPipeline
                         access:         StorageTextureAccess::WriteOnly,
                         format:         SS_PROBE_TARGET_FORMAT,
                         view_dimension: TextureViewDimension::D2,
+                    },
+                    count:      None,
+                },
+                // The cells of the sky shades' grids.
+                BindGroupLayoutEntry {
+                    binding:    8,
+                    visibility: ShaderStages::COMPUTE,
+                    ty:         BindingType::Buffer {
+                        ty:                 BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size:   Some(GpuSkyGridBuffer::min_size()),
                     },
                     count:      None,
                 },

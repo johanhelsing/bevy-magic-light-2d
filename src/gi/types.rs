@@ -320,6 +320,8 @@ impl From<Vec2> for LightOccluder2D
 ///
 /// Its shape is an occluder's: a rounded box, or the app's own shape when
 /// `sdf` names one (`gi::custom_sdf`), the same shader an occluder can draw.
+/// With a [`SkyShadeGrid2D`] beside it, the box is cut in cells and the
+/// depth is how far the sky has come, given corner by corner.
 /// Skipped while hidden, and while [`BevyMagicLight2DSettings::shade_sky`]
 /// is off.
 ///
@@ -367,6 +369,39 @@ impl Default for SkyShade2D
             strength: 1.0,
             fade:     0.0,
         }
+    }
+}
+
+/// On a [`SkyShade2D`]: how far the sky has come to reach every corner of
+/// a grid of cells laid over its box, in place of the depth from its
+/// outline. For a place whose dark is worked out by the app: a hull, lit by
+/// the sky only where it is open, and less the farther in.
+///
+/// `size.x` by `size.y` cells fill the shade's box (`h_size`), and `walked`
+/// has a distance in world units for each of their `(size.x + 1) *
+/// (size.y + 1)` corners, in rows from the bottom left: 0 where the sky is
+/// whole, infinite where it never gets. At a corner the shade takes its
+/// `strength` by that distance as it does by depth: none at 0, all of it
+/// at `fade` and beyond. Inside a cell the share goes smoothly between its
+/// four corners', so a cell with sky on one side and none on the other, a
+/// wall's, goes evenly from lit on its one face to dark on the other. The shade's `radius` is not read. A
+/// grid whose `walked` is not that long shades nothing.
+#[derive(Reflect, Component, Clone, Debug, Default, PartialEq)]
+#[reflect(Component, Default)]
+pub struct SkyShadeGrid2D
+{
+    pub size:   UVec2,
+    pub walked: Vec<f32>,
+}
+
+impl SkyShadeGrid2D
+{
+    /// Whether the grid has a distance for every corner of its cells.
+    pub fn is_whole(&self) -> bool
+    {
+        self.size.x > 0
+            && self.size.y > 0
+            && self.walked.len() == ((self.size.x + 1) * (self.size.y + 1)) as usize
     }
 }
 
@@ -457,6 +492,18 @@ mod tests
             assert!(power.is_finite() && power > 0.0 && tail.is_finite() && tail >= 0.0);
             assert!(light.brightness_at(reach * 0.5).is_finite());
         }
+    }
+
+    #[test]
+    fn a_grid_is_whole_with_a_distance_for_every_corner()
+    {
+        let grid = |size: UVec2, corners: usize| SkyShadeGrid2D {
+            size,
+            walked: vec![0.0; corners],
+        };
+        assert!(grid(UVec2::new(3, 2), 12).is_whole());
+        assert!(!grid(UVec2::new(3, 2), 6).is_whole());
+        assert!(!grid(UVec2::ZERO, 1).is_whole());
     }
 
     #[test]

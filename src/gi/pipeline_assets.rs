@@ -188,6 +188,7 @@ pub fn system_extract_pipeline_assets(
                     lit_depth: occluder.lit_depth,
                     lit_floor: occluder.lit_floor,
                     lit_through: if occluder.lit_through { 1.0 } else { 0.0 },
+                    face: occluder.face,
                     part: occluder.part,
                     ..default()
                 })
@@ -215,6 +216,7 @@ pub fn system_extract_pipeline_assets(
             lit_depth: b.lit_depth,
             lit_floor: b.lit_floor,
             lit_through: b.lit_through,
+            face: b.face,
             part: b.part.gpu(),
             list_start: b.list_start,
             list_len: b.list_len,

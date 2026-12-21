@@ -29,6 +29,7 @@ pub(crate) struct OccluderBox
     pub lit_depth:   f32,
     pub lit_floor:   f32,
     pub lit_through: f32,
+    pub face:        f32,
     pub part:        OccluderPart,
     pub list_start:  u32,
     pub list_len:    u32,
@@ -46,7 +47,7 @@ struct RowKey
     rotation: IVec4,
     h_extent: IVec2,
     across:   i64,
-    lit:      IVec3,
+    lit:      IVec4,
     part:     OccluderPart,
 }
 
@@ -93,9 +94,9 @@ pub(crate) fn merge_rows(boxes: &[OccluderBox]) -> Vec<OccluderBox>
                 rotation: (Vec4::from(b.rotation) / TOLERANCE).round().as_ivec4(),
                 h_extent: (b.h_extent / unit).round().as_ivec2(),
                 across:   (b.center.dot(across.xy()) / unit).round() as i64,
-                lit:      (Vec3::new(b.lit_depth, b.lit_floor, b.lit_through) / TOLERANCE)
+                lit:      (Vec4::new(b.lit_depth, b.lit_floor, b.lit_through, b.face) / TOLERANCE)
                     .round()
-                    .as_ivec3(),
+                    .as_ivec4(),
                 part:     b.part,
             }
         })
@@ -145,6 +146,7 @@ pub(crate) fn merge_rows(boxes: &[OccluderBox]) -> Vec<OccluderBox>
             lit_depth: first.lit_depth,
             lit_floor: first.lit_floor,
             lit_through: first.lit_through,
+            face: first.face,
             part: first.part,
             ..default()
         });
@@ -242,6 +244,23 @@ mod tests
         let mut turned = tile(1.0, 0.0);
         turned.rotation = Quat::from_rotation_z(0.1);
         assert_eq!(merge_rows(&[tile(0.0, 0.0), big, turned]).len(), 3);
+    }
+
+    #[test]
+    fn boxes_whose_faces_differ_do_not_merge()
+    {
+        // One box of a row says its drawing reaches farther outside it:
+        // the row keeps it apart, and the merged box keeps its row's face.
+        let mut row: Vec<_> = (0..3)
+            .map(|i| OccluderBox {
+                face: 0.015,
+                ..tile(i as f32 * 0.5, 0.0)
+            })
+            .collect();
+        assert_eq!(merge_rows(&row).len(), 1);
+        assert_eq!(merge_rows(&row)[0].face, 0.015);
+        row[2].face = 0.05;
+        assert_eq!(merge_rows(&row).len(), 2);
     }
 
     #[test]

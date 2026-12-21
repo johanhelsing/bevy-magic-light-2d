@@ -203,7 +203,11 @@ fn main(
     var lit = vec3<f32>(0.0);
     if (nearest >= 0) {
         let occluder = light_occluder_buffer.data[nearest];
-        lit = vec3<f32>(occluder.lit_depth, occluder.lit_floor, occluder.lit_through);
+        // One channel holds two things: how far the occluder's drawing
+        // reaches outside it, and below zero when it is lit through
+        // (`sdf_through` and `sdf_face` in gi_camera.wesl).
+        let through_and_face = select(occluder.face, -1.0 - occluder.face, occluder.lit_through > 0.5);
+        lit = vec3<f32>(occluder.lit_depth, occluder.lit_floor, through_and_face);
     }
 
     textureStore(sdf_out, texel_pos, vec4<f32>(sdf_merged, lit.x, lit.y, lit.z));

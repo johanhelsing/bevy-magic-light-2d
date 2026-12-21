@@ -1,5 +1,5 @@
 import super::gi_types::{LightPassParams, ProbeDataBuffer};
-import super::gi_camera::{CameraParams, screen_to_world, screen_to_ndc, world_to_sdf_uv, bilinear_sample_r};
+import super::gi_camera::{CameraParams, screen_to_world, screen_to_ndc, world_to_sdf_uv, bilinear_sample_r, face_of, sdf_lit_kind};
 import super::gi_raymarch::{raymarch_primary_from, lit_from, first_primary_step};
 
 @group(0) @binding(0) var<uniform> camera_params:     CameraParams;
@@ -52,6 +52,8 @@ fn sdf_at(p: vec2<f32>) -> f32 {
 struct Tap {
     place: vec4<f32>,
     light: vec3<f32>,
+    // How the occluder a probe is inside is lit (`sdf_lit_kind`).
+    kind:  vec3<f32>,
 }
 
 fn read_tap(p_grid_pose: vec2<i32>, eps: f32) -> Tap {
@@ -61,7 +63,7 @@ fn read_tap(p_grid_pose: vec2<i32>, eps: f32) -> Tap {
     // Discard offscreen;
     let p_ndc = screen_to_ndc(p_screen_pose, camera_params.screen_size, camera_params.screen_size_inv);
     if any(p_ndc < vec2<f32>(-1.0)) || any(p_ndc > vec2<f32>(1.0)) {
-        return Tap(vec4<f32>(0.0), vec3<f32>(0.0));
+        return Tap(vec4<f32>(0.0), vec3<f32>(0.0), vec3<f32>(0.0));
     }
 
     let p_world_pose = screen_to_world(
@@ -75,7 +77,13 @@ fn read_tap(p_grid_pose: vec2<i32>, eps: f32) -> Tap {
 
     let probe_sdf = sdf_at(p_world_pose);
     let probe_outside  = smoothstep(-eps, eps, probe_sdf);
-    return Tap(vec4<f32>(p_world_pose, probe_outside, 1.0), p_sample);
+    // Read only for a probe inside an occluder: no other is asked its kind.
+    var kind = vec3<f32>(0.0);
+    if probe_sdf < 0.0 {
+        kind = sdf_lit_kind(sdf_in, sdf_in_sampler,
+            world_to_sdf_uv(p_world_pose, camera_params.view_proj, camera_params.inv_sdf_scale));
+    }
+    return Tap(vec4<f32>(p_world_pose, probe_outside, 1.0), p_sample, kind);
 }
 
 // Every pixel of a work group reads its taps from the same few probes, so
@@ -84,6 +92,7 @@ fn read_tap(p_grid_pose: vec2<i32>, eps: f32) -> Tap {
 // 3 either way. Past that, each pixel reads its own taps.
 var<workgroup> group_tap_place: array<vec4<f32>, 64>;
 var<workgroup> group_tap_light: array<vec3<f32>, 64>;
+var<workgroup> group_tap_kind: array<vec3<f32>, 64>;
 
 @compute @workgroup_size(8, 8, 1)
 fn main(
@@ -104,6 +113,7 @@ fn main(
             let tap = read_tap(tile_origin + vec2<i32>(i % tile.x, i / tile.x), eps);
             group_tap_place[i] = tap.place;
             group_tap_light[i] = tap.light;
+            group_tap_kind[i] = tap.kind;
         }
     }
     workgroupBarrier();
@@ -143,6 +153,24 @@ fn main(
 
     var total_w = 0.0;
     var total_q = vec3<f32>(0.0);
+    // What every tap gives, kept for a pixel in the open that has no probe
+    // in the open within reach: a slit between two occluders.
+    var any_w = 0.0;
+    var any_q = vec3<f32>(0.0);
+    // How much the pixel takes from probes inside occluders: all of it
+    // when it is inside one or on a drawing's face, the strip of a drawing
+    // outside its occluder, which the occluder says the width of; none
+    // past that. The step is one pixel inside the drawing's edge, within a
+    // quarter pixel either way: the last pixel of a wall is lit as the room
+    // beside it. A step on the edge itself leaves, wherever the edge falls
+    // between two pixels, a pixel of the room that takes some of the
+    // wall's light, and that is a bright line along the inside of a dark
+    // room; a wall one pixel thinner is not seen.
+    let sample_kind = sdf_lit_kind(sdf_in, sdf_in_sampler,
+        world_to_sdf_uv(sample_world_pose, camera_params.view_proj, camera_params.inv_sdf_scale));
+    let face = face_of(sample_kind.z);
+    let pixel = camera_params.pixel_world_size.x;
+    let from_inside = 1.0 - smoothstep(face - 1.25 * pixel, face - 0.75 * pixel, sample_sdf);
     var total_samples = 0;
 
     for (var i = -kernel_hl; i <= kernel_hl; i++) {
@@ -155,7 +183,7 @@ fn main(
             if tiled {
                 let k = p_grid_pose - tile_origin;
                 let t = k.y * tile.x + k.x;
-                tap = Tap(group_tap_place[t], group_tap_light[t]);
+                tap = Tap(group_tap_place[t], group_tap_light[t], group_tap_kind[t]);
             } else {
                 tap = read_tap(p_grid_pose, eps);
             }
@@ -168,24 +196,57 @@ fn main(
 
             // Penalise cross-boundary pairs: falls to 0 when sample and probe are
             // on opposite sides, stays near 1 when they are on the same side.
+            // Across a thin occluder it never falls far, since the band is
+            // wider than the occluder: the two rules below are for that.
             let cross_w = 1.0 - abs(sample_outside - probe_outside);
             if cross_w <= 0.0 { continue; }
 
-            // Only raymarch when both points are clearly outside an occluder.
-            let do_occlusion = sample_outside * probe_outside;
-            if do_occlusion > 0.5 && raymarch_primary_from(march_from, first, p_world_pose,
+            let d = distance(p_world_pose, sample_world_pose);
+            let x = distance(p_sample, base_probe_sample);
+            let pws = camera_params.pixel_world_size.x;
+            let probe_size_f = f32(cfg.probe_size);
+            var g = gauss_spatial(d / pws, probe_size_f) * gauss_range(x) * cross_w;
+            any_q += p_sample * g;
+            any_w += g;
+
+            // A pixel in the open, past a drawing's face, takes nothing
+            // from a probe inside an occluder: what lights the inside of a
+            // wall (the sky a shade's grid gives it, a lamp on its far
+            // face) is not what lights the room beside it. The other way
+            // stays, so a wall is lit by the room at its face.
+            let probe_open = probe_outside > 0.5;
+            // Two points inside occluders share light only when their
+            // occluders are lit the same way: what is inside a wall a lamp
+            // lights through is not what is inside a platform that takes
+            // none, and where the two touch, the wall's light is not drawn
+            // onto the platform's end. It tells two occluders apart by
+            // their numbers alone: two that touch and are lit alike share
+            // their light, whatever they stand for. The distance texture
+            // has no channel left for a mark of its own.
+            if sample_sdf < 0.0 && !probe_open && any(abs(tap.kind - sample_kind) > vec3<f32>(1e-4)) {
+                continue;
+            }
+            if !probe_open {
+                g *= from_inside;
+                if g <= 0.0 {
+                    continue;
+                }
+            }
+            // A pixel clear of every drawing and a probe in the open see
+            // each other or do not, however near an edge they are: a thin
+            // wall stands between a room and the sky on its far side. A
+            // pixel on a drawing, its face included, is tested only
+            // against a probe clearly in the open, so the face goes on
+            // into the rest of the drawing with no step.
+            let clear = from_inside <= 0.0;
+            let both_clearly_open = sample_outside * probe_outside > 0.5;
+            if probe_open && (clear || both_clearly_open) && raymarch_primary_from(march_from, first, p_world_pose,
                 8,
                 sdf_in,
                 sdf_in_sampler,
                 camera_params).success <= 0 {
                 continue;
             }
-
-            let d = distance(p_world_pose, sample_world_pose);
-            let x = distance(p_sample, base_probe_sample);
-            let pws = camera_params.pixel_world_size.x;
-            let probe_size_f = f32(cfg.probe_size);
-            let g = gauss_spatial(d / pws, probe_size_f) * gauss_range(x) * cross_w;
 
             total_q += p_sample * g;
             total_w += g;
@@ -195,6 +256,8 @@ fn main(
     var irradiance = vec3<f32>(0.0);
     if (total_w > 0.0) {
         irradiance = total_q / total_w;
+    } else if (any_w > 0.0) {
+        irradiance = any_q / any_w;
     }
 
     textureStore(ss_filter_out, screen_pose, vec4<f32>(irradiance.xyz, 1.0));

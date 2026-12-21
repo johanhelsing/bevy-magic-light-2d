@@ -65,10 +65,21 @@ fn grid_share(shade: SkyShade, local: vec2<f32>) -> f32 {
     return mix(low, high, t.y);
 }
 
+// How near an edge the sky a grid gives is not taken as it stands, in
+// pixels (`sky_share`, and where the probe asks it).
+const SKY_SKIN_PIXELS: f32 = 3.0;
+
 // The share of the skylight that reaches `p`: each shade takes its strength
 // deep inside, fading in from its outline over its fade, or from where its
 // grid says the sky is whole, and the strongest counts (`SkyShade2D`).
-fn sky_share(p: vec2<f32>) -> f32 {
+//
+// `skin` is above 0 for a point inside an occluder. A shade with a grid
+// then gives it the least sky its grid has within that of the point: a
+// thin dark skin on what is solid, toward the darker place it stands by.
+// What is solid is smoothed with whatever solid thing touches it, a
+// platform that meets a wall, and without the skin the wall's sky is drawn
+// onto the platform's end.
+fn sky_share(p: vec2<f32>, skin: f32) -> f32 {
     var share = 1.0;
     for (var i = 0u; i < sky_shades_buffer.count; i++) {
         let shade = sky_shades_buffer.data[i];
@@ -76,6 +87,12 @@ fn sky_share(p: vec2<f32>) -> f32 {
         if (shade.grid_size.x != 0u) {
             if (all(abs(local) < shade.h_extent)) {
                 share = min(share, grid_share(shade, local));
+                if (skin > 0.0) {
+                    for (var corner = 0u; corner < 4u; corner++) {
+                        let toward = vec2<f32>(f32(corner & 1u), f32(corner >> 1u)) * 2.0 - 1.0;
+                        share = min(share, grid_share(shade, local + toward * skin));
+                    }
+                }
             }
             continue;
         }
@@ -132,12 +149,29 @@ fn main(@builtin(global_invocation_id) invocation_id: vec3<u32>) {
                                               camera_params.inverse_view_proj,
                                               camera_params.screen_size_inv,
                                           );
-    let probe_center_world  =  probe_center_world_unbiased + probe_offset_world;
+    // A probe is a cell of the screen, and each frame it is taken at
+    // another place in it. It is taken on its middle's side of an
+    // occluder's edge: a place across the edge is passed over for the
+    // middle. Taken across it, a cell in a room would hold some of what is
+    // inside the room's wall, the sky a shade's grid puts there and a
+    // lamp's light going through it, and the filter, which keeps a wall's
+    // light out of the room, could not tell.
+    let jittered = probe_center_world_unbiased + probe_offset_world;
+    let jittered_sdf = bilinear_sample_r(sdf_in, sdf_in_sampler,
+        world_to_sdf_uv(jittered, camera_params.view_proj, camera_params.inv_sdf_scale));
+    let cell_middle = screen_to_world(
+        probe_tile_origin_screen + vec2<i32>(cfg.probe_size / 2),
+        camera_params.screen_size,
+        camera_params.inverse_view_proj,
+        camera_params.screen_size_inv,
+    );
+    let middle_sdf = bilinear_sample_r(sdf_in, sdf_in_sampler,
+        world_to_sdf_uv(cell_middle, camera_params.view_proj, camera_params.inv_sdf_scale));
+    let across = (jittered_sdf < 0.0) != (middle_sdf < 0.0);
+    let probe_center_world = select(jittered, cell_middle, across);
 
     let probe_ndc    = world_to_ndc(probe_center_world, camera_params.view_proj);
     let probe_screen = ndc_to_screen(probe_ndc, camera_params.screen_size);
-    let skylight = cfg.skylight_color * sky_share(probe_center_world);
-    var probe_irradiance = vec3<f32>(skylight);
 
     // A probe inside an occluder is lit by each light through the occluder
     // toward that light, faded by how far it crosses inside, as the occluder
@@ -145,7 +179,26 @@ fn main(@builtin(global_invocation_id) invocation_id: vec3<u32>) {
     // so the face it is on is lit and the far side of an occluder is not lit
     // through it. The skylight it keeps either way, as before.
     let probe_uv  = world_to_sdf_uv(probe_center_world, camera_params.view_proj, camera_params.inv_sdf_scale);
-    let probe_sdf = bilinear_sample_r(sdf_in, sdf_in_sampler, probe_uv);
+    let probe_sdf = select(jittered_sdf, middle_sdf, across);
+    var sky_at  = probe_center_world;
+    let sky_sdf = probe_sdf;
+    // In the open and nearer an edge than the skin, it is the sky that far
+    // out from the edge: the edge the lighting has and the edge a shade's
+    // grid has are a pixel or two apart.
+    let skin = SKY_SKIN_PIXELS * camera_params.pixel_world_size.x;
+    if (sky_sdf >= 0.0 && sky_sdf < skin) {
+        let h  = camera_params.pixel_world_size.x;
+        let dx = bilinear_sample_r(sdf_in, sdf_in_sampler,
+            world_to_sdf_uv(sky_at + vec2<f32>(h, 0.0), camera_params.view_proj, camera_params.inv_sdf_scale)) - sky_sdf;
+        let dy = bilinear_sample_r(sdf_in, sdf_in_sampler,
+            world_to_sdf_uv(sky_at + vec2<f32>(0.0, h), camera_params.view_proj, camera_params.inv_sdf_scale)) - sky_sdf;
+        let grad = vec2<f32>(dx, dy);
+        if (length(grad) > 0.0) {
+            sky_at += normalize(grad) * (skin - sky_sdf);
+        }
+    }
+    let skylight = cfg.skylight_color * sky_share(sky_at, select(0.0, skin, sky_sdf < 0.0));
+    var probe_irradiance = vec3<f32>(skylight);
     let interior  = sdf_interior(sdf_in, sdf_in_sampler, probe_uv);
     let fade      = interior_fade(probe_sdf, interior);
     let is_inside = probe_sdf < 0.0;

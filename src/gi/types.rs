@@ -122,6 +122,17 @@ pub struct LightOccluder2D {
     #[reflect(default)]
     #[cfg_attr(feature = "serde", serde(default))]
     pub lit_through: bool,
+    /// How far its drawing reaches outside it, in world units: the strip
+    /// of the drawing that is its lit face, for an occluder made smaller
+    /// than what it stands for so that the face catches the light. The
+    /// irradiance filter keeps the light inside an occluder out of the open
+    /// beside it; a pixel on this strip is still blended with the inside,
+    /// as the rest of the drawing is, or the strip would be a line of the
+    /// open's light along it. 0 for an occluder as big as its drawing.
+    /// Absent from a file saved before it existed: 0.
+    #[reflect(default)]
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub face: f32,
     /// What the occluder is to its shape: a shape of its own, or a part of
     /// one built of many (`OccluderPart`). Absent from a file saved before
     /// it existed: a shape of its own.

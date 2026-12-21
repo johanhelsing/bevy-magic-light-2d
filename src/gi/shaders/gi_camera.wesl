@@ -125,11 +125,51 @@ fn sdf_interior(t: texture_2d<f32>, s: sampler, uv: vec2<f32>) -> vec2<f32> {
     return vec2<f32>(depth, floor);
 }
 
+// The texel of the four gathered that the sample is nearest: for a channel
+// whose values do not blend.
+fn nearest_texel(texels: vec4<f32>, f: vec2<f32>) -> f32 {
+    // The order is `bilinear_filter`'s.
+    let low  = select(texels.w, texels.z, f.x >= 0.5);
+    let high = select(texels.x, texels.y, f.x >= 0.5);
+    return select(low, high, f.y >= 0.5);
+}
+
+// The distance texture's last channel at `uv`, of the nearest occluder:
+// how far its drawing reaches outside it, and below zero, as `-1 - that`,
+// when it is lit through (`gi_sdf.wesl`). Read at the nearest texel, since
+// the two do not blend.
+fn sdf_through_and_face(t: texture_2d<f32>, s: sampler, uv: vec2<f32>) -> f32 {
+    let fp = footprint(uv, textureDimensions(t));
+    return nearest_texel(textureGather(3, t, s, fp.uv), fp.f);
+}
+
+// How the nearest occluder at `uv` is lit inside, whole: its depth, its
+// floor, and its last channel as it is stored. For telling two occluders
+// that are lit differently apart, so each number is its nearest texel's.
+fn sdf_lit_kind(t: texture_2d<f32>, s: sampler, uv: vec2<f32>) -> vec3<f32> {
+    let fp = footprint(uv, textureDimensions(t));
+    return vec3<f32>(
+        nearest_texel(textureGather(1, t, s, fp.uv), fp.f),
+        nearest_texel(textureGather(2, t, s, fp.uv), fp.f),
+        nearest_texel(textureGather(3, t, s, fp.uv), fp.f),
+    );
+}
+
 // Whether the nearest occluder lights its interior through itself toward
 // each lamp at `uv` (`LightOccluder2D::lit_through`), above 0.5.
 fn sdf_through(t: texture_2d<f32>, s: sampler, uv: vec2<f32>) -> f32 {
-    let fp = footprint(uv, textureDimensions(t));
-    return bilinear_filter(textureGather(3, t, s, fp.uv), fp.f);
+    return select(0.0, 1.0, sdf_through_and_face(t, s, uv) < -0.5);
+}
+
+// How far the nearest occluder's drawing reaches outside it at `uv`
+// (`LightOccluder2D::face`).
+fn sdf_face(t: texture_2d<f32>, s: sampler, uv: vec2<f32>) -> f32 {
+    return face_of(sdf_through_and_face(t, s, uv));
+}
+
+// The face in the distance texture's last channel as it is stored.
+fn face_of(through_and_face: f32) -> f32 {
+    return select(through_and_face, -1.0 - through_and_face, through_and_face < -0.5);
 }
 
 fn bilinear_sample_rgba(t: texture_2d<f32>, s: sampler, uv: vec2<f32>) -> vec4<f32> {

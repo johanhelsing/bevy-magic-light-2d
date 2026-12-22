@@ -9,7 +9,14 @@ use bevy::shader::load_shader_library;
 use bevy::sprite_render::Material2dPlugin;
 use bevy::window::{PrimaryWindow, WindowResized};
 
-use crate::gi::compositing::{setup_post_processing_camera, CameraTargets, PostProcessingMaterial};
+use crate::gi::compositing::{
+    setup_post_processing_camera,
+    system_apply_display_curve,
+    CameraTargets,
+    DisplayCurve,
+    LightFog,
+    PostProcessingMaterial,
+};
 use crate::gi::constants::*;
 use crate::gi::custom_sdf::{compose_custom_sdfs, home_sdf_pass, CustomSdfs};
 use crate::gi::pipeline::{
@@ -63,6 +70,9 @@ impl Plugin for BevyMagicLight2DPlugin
         .init_resource::<BevyMagicLight2DSettings>()
         .init_resource::<ComputedTargetSizes>()
         .init_resource::<EmbeddedShaderDependencies>()
+        .init_resource::<DisplayCurve>()
+        .init_resource::<LightFog>()
+        .add_systems(Last, system_apply_display_curve)
         .add_systems(
             PreStartup,
             (

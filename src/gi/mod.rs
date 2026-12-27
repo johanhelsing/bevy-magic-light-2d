@@ -11,9 +11,8 @@ use bevy::window::{PrimaryWindow, WindowResized};
 
 use crate::gi::compositing::{
     setup_post_processing_camera,
-    system_apply_display_curve,
+    system_apply_light_fog,
     CameraTargets,
-    DisplayCurve,
     LightFog,
     PostProcessingMaterial,
 };
@@ -70,9 +69,8 @@ impl Plugin for BevyMagicLight2DPlugin
         .init_resource::<BevyMagicLight2DSettings>()
         .init_resource::<ComputedTargetSizes>()
         .init_resource::<EmbeddedShaderDependencies>()
-        .init_resource::<DisplayCurve>()
         .init_resource::<LightFog>()
-        .add_systems(Last, system_apply_display_curve)
+        .add_systems(Last, system_apply_light_fog)
         .add_systems(
             PreStartup,
             (

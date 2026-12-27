@@ -136,6 +136,11 @@ pub struct DisplayCurve
     /// Stops of exposure the filmic curve gets, so its middle tones sit
     /// where the plain ones do.
     pub mood_exposure: f32,
+    /// Hand the light on as it is, with no curve: for a game that draws
+    /// more into the picture afterwards and shows the whole of it through
+    /// the curve itself, at the end. The bloom then works on the light
+    /// before a screen's white has cut it.
+    pub handed_on:     bool,
 }
 
 impl Default for DisplayCurve
@@ -145,6 +150,7 @@ impl Default for DisplayCurve
         Self {
             mood:          0.4,
             mood_exposure: 0.67,
+            handed_on:     false,
         }
     }
 }
@@ -157,9 +163,13 @@ impl DisplayCurve
     pub const KNEE: f32 = 0.7;
 
     /// The curve as the shader reads it: the knee, a spare, mood, and the
-    /// filmic curve's exposure as a factor.
+    /// filmic curve's exposure as a factor. Handed on, the knee is past any
+    /// light there is and there is no mood, so the shader changes nothing.
     pub fn packed(&self) -> Vec4
     {
+        if self.handed_on {
+            return Vec4::new(1.0e32, 0.0, 0.0, 1.0);
+        }
         Vec4::new(
             Self::KNEE,
             0.0,
@@ -180,6 +190,9 @@ impl DisplayCurve
     /// one is a change to both.
     pub fn shown(&self, color: Vec3) -> Vec3
     {
+        if self.handed_on {
+            return color;
+        }
         let plain = Self::shoulder(color);
         let mood = self.mood.clamp(0.0, 1.0);
         if mood <= 0.0 {
@@ -543,6 +556,22 @@ mod tests
         let (dim, hot) = (warm(1.0), warm(6.0));
         assert!(dim.x > dim.y && dim.y > dim.z);
         assert!(hot.z > dim.z && hot.z > 0.98);
+    }
+
+    #[test]
+    fn a_curve_handed_on_changes_no_light()
+    {
+        let handed_on = DisplayCurve {
+            handed_on: true,
+            ..default()
+        };
+        for light in [0.0, 0.3, 0.9, 6.0, 26.0] {
+            assert_eq!(handed_on.shown(Vec3::splat(light)), Vec3::splat(light));
+        }
+        // What the shader reads: no channel is past the knee, and no mood.
+        let packed = handed_on.packed();
+        assert!(packed.x > 1.0e30);
+        assert_eq!(packed.z, 0.0);
     }
 
     #[test]

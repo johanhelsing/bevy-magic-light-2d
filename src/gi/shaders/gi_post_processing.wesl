@@ -26,7 +26,11 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let uv = coords_to_viewport_uv(position.xy, view.viewport);
 
     // Read diffuse textures.
-    let in_floor_diffuse   = textureSample(in_floor_texture,   in_floor_sampler, uv);
+    // The floor picture has no ceiling, and what is drawn into it added (a
+    // lamp's glow, a hot rim) adds its coverage too: cut at 1, as a picture
+    // of 8 bits cut it, or the blend below takes the background away.
+    let floor_as_drawn     = textureSample(in_floor_texture,   in_floor_sampler, uv);
+    let in_floor_diffuse   = vec4<f32>(floor_as_drawn.xyz, clamp(floor_as_drawn.w, 0.0, 1.0));
     let in_walls_diffuse   = textureSample(in_walls_texture,   in_walls_sampler, uv);
     let in_objects_diffuse = textureSample(in_objects_texture, in_objects_sampler, uv);
 

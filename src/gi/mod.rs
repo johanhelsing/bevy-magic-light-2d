@@ -18,6 +18,7 @@ use crate::gi::compositing::{
 };
 use crate::gi::constants::*;
 use crate::gi::custom_sdf::{compose_custom_sdfs, home_sdf_pass, CustomSdfs};
+use crate::gi::emissive::{system_point_emissives_at_the_light, EmissiveMaterial};
 use crate::gi::pipeline::{
     system_queue_bind_groups,
     system_setup_gi_pipeline,
@@ -47,6 +48,7 @@ mod pipeline_assets;
 mod types_gpu;
 
 pub mod compositing;
+pub mod emissive;
 pub mod render_layer;
 pub mod resource;
 pub mod types;
@@ -63,6 +65,7 @@ impl Plugin for BevyMagicLight2DPlugin
         app.add_plugins((
             ExtractResourcePlugin::<GiTargetsWrapper>::default(),
             Material2dPlugin::<PostProcessingMaterial>::default(),
+            Material2dPlugin::<EmissiveMaterial>::default(),
         ))
         .init_resource::<CameraTargets>()
         .init_resource::<GiTargetsWrapper>()
@@ -70,7 +73,10 @@ impl Plugin for BevyMagicLight2DPlugin
         .init_resource::<ComputedTargetSizes>()
         .init_resource::<EmbeddedShaderDependencies>()
         .init_resource::<LightFog>()
-        .add_systems(Last, system_apply_light_fog)
+        .add_systems(
+            Last,
+            (system_apply_light_fog, system_point_emissives_at_the_light),
+        )
         .add_systems(
             PreStartup,
             (
@@ -96,6 +102,7 @@ impl Plugin for BevyMagicLight2DPlugin
         load_shader_library!(app, "shaders/gi_raymarch.wesl");
         load_shader_library!(app, "shaders/gi_types.wesl");
         // Pipeline shaders (loaded as assets, referenced by handle)
+        embedded_asset!(app, "shaders/gi_emissive.wesl");
         embedded_asset!(app, "shaders/gi_post_processing.wesl");
         embedded_asset!(app, "shaders/gi_sdf.wesl");
         embedded_asset!(app, "shaders/gi_ss_blend.wesl");

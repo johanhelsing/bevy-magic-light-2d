@@ -66,7 +66,10 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // ceiling. Nothing is encoded or bent to a screen's white here: the
     // camera is HDR, its bloom works on the light as it is, and a game rolls
     // off what is past white, and dithers, in a pass of its own at the end.
-    let final_floor   = in_floor_diffuse.xyz   * in_irradiance;
+    // The floor is lit by no less than `EMISSIVE_LIGHT_FLOOR`
+    // (`gi/emissive.rs`): an emissive thing in it was divided by this same
+    // light, so the two cancel in the dark too.
+    let final_floor   = in_floor_diffuse.xyz   * max(in_irradiance, vec3<f32>(1.0 / 4096.0));
     let final_walls   = in_walls_diffuse.xyz   * in_irradiance;
     let final_objects = in_objects_diffuse.xyz * object_irradiance;
 

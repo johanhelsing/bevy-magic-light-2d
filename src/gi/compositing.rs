@@ -169,7 +169,10 @@ impl CameraTargets
                 label:           Some("target_floor"),
                 size:            target_size,
                 dimension:       TextureDimension::D2,
-                format:          TextureFormat::Rgba8UnormSrgb,
+                // No ceiling at white: an emissive thing is drawn into it
+                // divided by the light, which is far past 1.0 in the dark
+                // (`crate::gi::emissive`). The camera that draws it is HDR.
+                format:          TextureFormat::Rgba16Float,
                 mip_level_count: 1,
                 sample_count:    1,
                 usage:           TextureUsages::TEXTURE_BINDING

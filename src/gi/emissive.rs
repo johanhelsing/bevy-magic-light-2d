@@ -26,23 +26,40 @@ use crate::gi::pipeline::GiTargetsWrapper;
 pub const EMISSIVE_LIGHT_FLOOR: f32 = 1.0 / 4096.0;
 
 /// A rectangle that glows by itself: on a `Mesh2d`, drawn by the camera
-/// that draws the floor picture.
+/// that draws the floor picture. With an `image` it is that drawing that
+/// glows; with a `heart` there is a brighter place in it.
 #[rustfmt::skip]
 #[derive(AsBindGroup, Clone, TypePath, Asset)]
 pub struct EmissiveMaterial {
     /// What it shows, linear, where 1.0 is white and more blooms; and how
-    /// much of what is behind it it covers.
+    /// much of what is behind it it covers. An `image` is multiplied by it.
     #[uniform(0)]
-    pub glow:  Vec4,
+    pub glow:       Vec4,
     /// x: 0 is a rectangle with a hard edge, 1 a round glow that fades out
-    /// from its middle.
+    /// from its middle. y: 1 and it covers what is behind it wherever it is
+    /// drawn; 0 and it covers only as far as its heart reaches, so the lit
+    /// thing under it shows around the heart. z: 1 and the image is
+    /// mirrored left to right. w: how hot the image's lightest paint is,
+    /// white added to it past what its color gives.
     #[uniform(0)]
-    pub shape: Vec4,
+    pub shape:      Vec4,
+    /// A brighter place in it: where its middle is in the rectangle (0 to 1
+    /// across, 0 to 1 down), how far it reaches as a share of the rectangle,
+    /// and how bright it is at its middle, 0 for none.
+    #[uniform(0)]
+    pub heart:      Vec4,
+    /// The heart's color, linear.
+    #[uniform(0)]
+    pub heart_glow: Vec4,
     /// The light picture. `None` until
     /// [`system_point_emissives_at_the_light`] has set it.
     #[texture(1)]
     #[sampler(2)]
-    light:     Option<Handle<Image>>,
+    light:          Option<Handle<Image>>,
+    /// The drawing that glows: white all over when there is none.
+    #[texture(3)]
+    #[sampler(4)]
+    pub image:      Option<Handle<Image>>,
 }
 
 impl EmissiveMaterial
@@ -50,9 +67,12 @@ impl EmissiveMaterial
     pub fn new(glow: LinearRgba, soft: f32) -> Self
     {
         Self {
-            glow:  glow.to_vec4(),
-            shape: Vec4::new(soft.clamp(0.0, 1.0), 0.0, 0.0, 0.0),
-            light: None,
+            glow:       glow.to_vec4(),
+            shape:      Vec4::new(soft.clamp(0.0, 1.0), 1.0, 0.0, 0.0),
+            heart:      Vec4::ZERO,
+            heart_glow: Vec4::ZERO,
+            light:      None,
+            image:      None,
         }
     }
 }
